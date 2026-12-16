@@ -1,0 +1,21 @@
+# Godot 4 generated cache & exports
+.godot/
+.import/
+*.import
+export_presets.cfg
+dist/
+*.log
+*.tmp
+*~
+
+# Local Mixamo drop-in tests (untracked by default so user test files stay local)
+assets/characters/mixamo/*.glb
+assets/characters/mixamo/*.fbx
+assets/characters/mixamo/*.gltf
+assets/characters/mixamo/*.import
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

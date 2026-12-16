@@ -1,0 +1,283 @@
+[[professions]]
+id = "market_carrier"
+name = "Market Cart Driver"
+role = "carrier"
+move_speed = 2.6
+carry_capacity = 3
+work_duration = 0.5
+model = "kaykit/decoration/props/wheelbarrow.gltf#Scene0"
+model_scale = 1.5
+color = [0.78, 0.58, 0.34]
+description = "Hauls finished goods along roads from workshops to the Warehouse or Marketplace."
+
+[[professions]]
+id = "woodcutter"
+name = "Woodcutter"
+role = "harvester"
+move_speed = 2.0
+carry_capacity = 1
+work_duration = 3.0
+target_terrain = "forest"
+color = [0.55, 0.36, 0.20]
+description = "Fells timber in nearby woods and carries logs back to the Woodcutter's Hut."
+
+[[professions]]
+id = "stonecutter"
+name = "Stonemason"
+role = "harvester"
+move_speed = 1.7
+carry_capacity = 1
+work_duration = 4.2
+target_terrain = "stone_deposit"
+color = [0.60, 0.62, 0.66]
+description = "Chips stone blocks from rocky outcrops for advanced construction."
+
+[[professions]]
+id = "fisher"
+name = "Fisher"
+role = "harvester"
+move_speed = 1.9
+carry_capacity = 1
+work_duration = 3.5
+target_terrain = "water"
+color = [0.28, 0.56, 0.80]
+description = "Casts nets along the coastline to bring in fresh fish."
+
+[[professions]]
+id = "hunter"
+name = "Hunter"
+role = "harvester"
+move_speed = 2.4
+carry_capacity = 1
+work_duration = 4.0
+target_terrain = "forest"
+color = [0.34, 0.52, 0.28]
+description = "Stalks wild game through forest clearings to supply meat."
+
+[[professions]]
+id = "shepherd"
+name = "Shepherd"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.0
+color = [0.88, 0.84, 0.72]
+description = "Tends flocks on pastures and shears wool."
+
+[[professions]]
+id = "weaver"
+name = "Weaver"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.0
+color = [0.78, 0.42, 0.48]
+description = "Spins raw wool into bolts of woven cloth."
+
+[[professions]]
+id = "hop_farmer"
+name = "Hop Farmer"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.0
+color = [0.46, 0.68, 0.30]
+description = "Cultivates hop fields for island breweries."
+
+[[professions]]
+id = "brewer"
+name = "Master Brewer"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.0
+color = [0.80, 0.56, 0.22]
+description = "Brews hops into hearty ale for taverns."
+
+[[professions]]
+id = "charcoal_burner"
+name = "Charcoal Burner"
+role = "crafter"
+move_speed = 1.7
+carry_capacity = 1
+work_duration = 4.0
+color = [0.26, 0.25, 0.28]
+description = "Slow-burns timber into hot-burning charcoal for smelting."
+
+[[professions]]
+id = "ore_miner"
+name = "Ore Miner"
+role = "harvester"
+move_speed = 1.6
+carry_capacity = 1
+work_duration = 4.5
+target_terrain = "iron_deposit"
+color = [0.48, 0.36, 0.32]
+description = "Extracts raw iron ore from mountain veins."
+
+[[professions]]
+id = "smelter"
+name = "Smelter"
+role = "crafter"
+move_speed = 1.7
+carry_capacity = 1
+work_duration = 4.5
+color = [0.85, 0.40, 0.18]
+description = "Smelts iron ore with charcoal into iron ingots."
+
+[[professions]]
+id = "toolsmith"
+name = "Toolsmith"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.5
+color = [0.44, 0.52, 0.64]
+description = "Forges iron and wood into essential tools."
+
+[[professions]]
+id = "brickmaker"
+name = "Brickmaker"
+role = "crafter"
+move_speed = 1.7
+carry_capacity = 1
+work_duration = 4.5
+color = [0.76, 0.34, 0.24]
+description = "Fires quarried stone and clay into durable bricks."
+
+[[professions]]
+id = "salt_miner"
+name = "Salt Miner"
+role = "harvester"
+move_speed = 1.6
+carry_capacity = 1
+work_duration = 4.5
+target_terrain = "salt_deposit"
+color = [0.76, 0.86, 0.92]
+description = "Draws salt brine from underground salt domes."
+
+[[professions]]
+id = "salt_boiler"
+name = "Salt Boiler"
+role = "crafter"
+move_speed = 1.7
+carry_capacity = 1
+work_duration = 4.5
+color = [0.92, 0.94, 0.96]
+description = "Evaporates brine over wood fires to crystallize fine salt."
+
+# --- Controllable Units ---
+[[professions]]
+id = "villager"
+name = "Villager"
+building_damage_mult = 0.6
+role = "villager"
+move_speed = 3.2
+carry_capacity = 5
+work_duration = 2.5
+max_hp = 45
+attack_damage = 4
+attack_range = 1.2
+attack_cooldown = 1.5
+train_time = 6.0
+train_cost = { gold = 30, fish = 3 }
+color = [0.24, 0.56, 0.88]
+description = "Directable worker: command to chop trees, quarry stone, or defend."
+
+[[professions]]
+id = "scout"
+name = "Island Scout"
+building_damage_mult = 0.5
+role = "scout"
+move_speed = 5.0
+carry_capacity = 0
+work_duration = 1.0
+max_hp = 70
+attack_damage = 6
+attack_range = 1.3
+attack_cooldown = 1.2
+train_time = 7.0
+train_cost = { gold = 50, meat = 3 }
+color = [0.92, 0.72, 0.24]
+description = "Fast explorer for uncovering uncharted archipelago clearings and spotting raiders."
+
+[[professions]]
+id = "militiaman"
+name = "Militiaman"
+role = "soldier"
+move_speed = 3.4
+carry_capacity = 0
+work_duration = 1.0
+max_hp = 100
+attack_damage = 14
+attack_range = 1.4
+attack_cooldown = 1.1
+train_time = 8.0
+train_cost = { gold = 60, tools = 1, meat = 2 }
+color = [0.82, 0.24, 0.24]
+description = "Town defender armed with sword and buckler. Protects workshops from island raiders."
+
+[[professions]]
+id = "fishing_boat"
+name = "Fishing Boat"
+role = "ship"
+move_speed = 4.6
+carry_capacity = 6
+work_duration = 3.0
+max_hp = 120
+attack_damage = 0
+attack_range = 1.0
+attack_cooldown = 2.0
+train_time = 7.0
+train_cost = { gold = 65, wood = 6, cloth = 1 }
+color = [0.42, 0.56, 0.66]
+description = "Agile coastal fishing boat: right-click offshore water or fish shoals to catch and haul fresh Fish to your Harbor."
+
+[[professions]]
+id = "trade_ship"
+name = "Cog / Trade Ship"
+building_damage_mult = 0.7
+role = "ship"
+move_speed = 4.2
+carry_capacity = 15
+work_duration = 1.0
+max_hp = 180
+attack_damage = 10
+attack_range = 4.5
+attack_cooldown = 2.0
+train_time = 10.0
+train_cost = { gold = 120, wood = 10, cloth = 2 }
+color = [0.58, 0.38, 0.22]
+description = "Goods transport vessel: carries island cargo, explores uncharted seas, and trades with foreign cultures."
+
+[[professions]]
+id = "troop_transport"
+name = "Troop Transport"
+building_damage_mult = 0.7
+role = "ship"
+move_speed = 4.0
+carry_capacity = 4
+transport_capacity = 4
+work_duration = 1.0
+max_hp = 240
+attack_damage = 14
+attack_range = 4.8
+attack_cooldown = 1.8
+train_time = 12.0
+train_cost = { gold = 150, wood = 14, cloth = 3, tools = 2 }
+color = [0.34, 0.44, 0.68]
+description = "Twin-masted Caravel transport: embarks up to 4 Villagers, Scouts, or Soldiers to land on distant islands."
+
+[[professions]]
+id = "raider"
+name = "Corsair Raider"
+role = "raider"
+move_speed = 3.0
+carry_capacity = 0
+work_duration = 1.0
+max_hp = 75
+attack_damage = 9
+attack_range = 1.3
+attack_cooldown = 1.3
+color = [0.42, 0.14, 0.18]
+description = "Hostile pirate/bandit prowling outlying ruins and shores."

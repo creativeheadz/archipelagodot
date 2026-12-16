@@ -1,0 +1,53 @@
+CC0 1.0 Public Domain Audio Credits — Archipelago
+=================================================
+
+All bundled audio loops are Creative Commons Zero (CC0 1.0 Universal / Public Domain):
+
+- ocean_ambience.ogg:
+  Seamless coastal surf blend from "Beach Ocean Waves" (jasinski, Freesound #18363, CC0)
+  and "Sea and River Wave Sounds" (RandomMind, OpenGameArt, CC0).
+
+- music_old_tower_inn.ogg:
+  "Medieval: The Old Tower Inn" (Loop version) by RandomMind (OpenGameArt, CC0).
+
+- music_market_day.ogg:
+  "Medieval: Market Day" (Loop version) by RandomMind (OpenGameArt, CC0).
+
+- music_minstrel_dance.ogg:
+  "Medieval: Minstrel Dance" (Loop version) by RandomMind (OpenGameArt, CC0).
+
+- music_bards_tale.ogg:
+  "Medieval: The Bard's Tale" by RandomMind (OpenGameArt, CC0).
+
+- music_exploration.ogg:
+  "Medieval: Exploration" by RandomMind (OpenGameArt, CC0).
+
+- music_harvest_season.ogg:
+  "Medieval: Harvest Season" by RandomMind (OpenGameArt, CC0).
+
+- music_kings_feast.ogg:
+  "Medieval: King's Feast" by RandomMind (OpenGameArt, CC0).
+
+- music_rejoicing.ogg:
+  "Medieval: Rejoicing" (full version) by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-rejoicing
+
+- music_rising_moon.ogg:
+  "Fantasy: Rising Moon" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/fantasy-rising-moon
+
+- music_lament.ogg:
+  "Fantasy: Lament for a Warrior's Soul" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/fantasy-lament-for-a-warriors-soul
+
+- music_battle.ogg:
+  "Medieval: Battle" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-battle
+
+- music_victory_theme.ogg:
+  "Medieval: Victory Theme" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-victory-theme
+
+- music_defeat_theme.ogg:
+  "Medieval: Defeat Theme" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-defeat-theme

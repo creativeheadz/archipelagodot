@@ -1,0 +1,61 @@
+# Plug-and-play buildings: Metal Forge, Royal Academy, and Archery Range
+
+[[buildings]]
+id = "metal_forge"
+name = "Metal Forge"
+category = "processing"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 190
+resource_cost = { wood = 8, stone = 6, tools = 3 }
+upkeep_per_min = 12.0
+influence_radius = 8.0
+profession = "master_smith"
+cycle_seconds = 6.5
+inputs = { iron = 1, charcoal = 1 }
+outputs = { steel = 1 }
+unlock_tier = "settlers"
+behavior_id = "forge_aura"
+archetype = "forge"
+color = [0.84, 0.40, 0.20]
+description = "Forges Iron & Charcoal into Steel. Grants +20% speed aura to nearby smithies & toolmakers!"
+
+[[buildings]]
+id = "academy"
+name = "Royal Academy"
+max_hp = 900
+category = "civic"
+footprint = [3, 3]
+placement = "land"
+gold_cost = 220
+resource_cost = { wood = 10, bricks = 6, tools = 3 }
+upkeep_per_min = 14.0
+influence_radius = 16.0
+service_tags = ["academy"]
+sells_resources = ["manuscripts"]
+profession = "scholar"
+cycle_seconds = 7.0
+inputs = { wood = 1 }
+outputs = { manuscripts = 1 }
+unlock_tier = "settlers"
+behavior_id = "academy_research"
+archetype = "academy"
+color = [0.32, 0.48, 0.78]
+description = "Produces Manuscripts, provides Academy education required for Townsfolk/Guildfolk, and unlocks advanced techs."
+
+[[buildings]]
+id = "archery_range"
+name = "Archery Range"
+max_hp = 1000
+category = "military"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 170
+resource_cost = { wood = 12, stone = 4, tools = 2 }
+upkeep_per_min = 9.0
+trainable_units = ["crossbowman"]
+unlock_tier = "settlers"
+unlock_required_buildings = ["metal_forge"]
+archetype = "barracks"
+color = [0.28, 0.46, 0.72]
+description = "Requires a Metal Forge. Trains steel-armed Crossbowmen with long ranged fire."

@@ -1,0 +1,132 @@
+# Digital & Aerospace Epoch Buildings
+
+[[buildings]]
+id = "solar_plant"
+name = "Solar Power Station"
+max_hp = 600
+category = "infrastructure"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 240
+resource_cost = { bricks = 6, steel = 3, tools = 2 }
+upkeep_per_min = 10.0
+influence_radius = 18.0
+service_tags = ["power"]
+profession = "composite_smith"
+cycle_seconds = 7.0
+inputs = { steel = 1, charcoal = 1 }
+outputs = { composite = 1 }
+unlock_tier = "merchants"
+archetype = "workshop"
+color = [0.22, 0.44, 0.78]
+description = "Clean photovoltaic power station supplying Grid Power to homes & fabricating Aerospace Composites."
+
+[[buildings]]
+id = "silicon_foundry"
+name = "Silicon Foundry"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 220
+resource_cost = { bricks = 6, steel = 2, tools = 2 }
+upkeep_per_min = 11.0
+profession = "silicon_engineer"
+cycle_seconds = 6.0
+inputs = { stone = 1, charcoal = 1 }
+outputs = { silicon = 1 }
+unlock_tier = "merchants"
+unlock_required_buildings = ["solar_plant"]
+archetype = "workshop"
+color = [0.68, 0.78, 0.88]
+description = "Refines Stone & Charcoal into pure Silicon Wafers for microelectronics."
+
+[[buildings]]
+id = "chip_fab"
+name = "Microchip Fab"
+category = "processing"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 280
+resource_cost = { bricks = 8, steel = 4, tools = 3 }
+upkeep_per_min = 14.0
+profession = "chip_technician"
+cycle_seconds = 6.5
+inputs = { silicon = 1, steel = 1 }
+outputs = { microchips = 1 }
+unlock_tier = "merchants"
+unlock_required_buildings = ["silicon_foundry"]
+archetype = "workshop"
+color = [0.30, 0.74, 0.78]
+description = "Cleanroom semiconductor fab producing Microchips from Silicon & Steel."
+
+[[buildings]]
+id = "electronics_works"
+name = "Electronics Studio"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 260
+resource_cost = { bricks = 6, steel = 3, tools = 2 }
+upkeep_per_min = 13.0
+profession = "electronics_artisan"
+cycle_seconds = 6.5
+inputs = { microchips = 1, manuscripts = 1 }
+outputs = { electronics = 1 }
+unlock_tier = "merchants"
+unlock_required_buildings = ["chip_fab"]
+archetype = "workshop"
+color = [0.36, 0.76, 0.94]
+description = "Combines Microchips and technical Manuscripts into Consumer Electronics."
+
+[[buildings]]
+id = "tech_stall"
+name = "Tech Exchange Hub"
+max_hp = 200
+category = "civic"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 80
+resource_cost = { steel = 2 }
+upkeep_per_min = 3.0
+influence_radius = 12.0
+sells_resources = ["electronics"]
+unlock_tier = "merchants"
+unlock_required_buildings = ["solar_plant"]
+archetype = "stall"
+color = [0.30, 0.78, 0.95]
+description = "Modern kiosk distributing Consumer Electronics at high profit to Guildfolk & Digital Citizens."
+
+[[buildings]]
+id = "data_tower"
+name = "Broadcast & Data Tower"
+max_hp = 700
+category = "civic"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 260
+resource_cost = { steel = 5, bricks = 4, tools = 2 }
+upkeep_per_min = 12.0
+influence_radius = 22.0
+service_tags = ["telecom"]
+unlock_tier = "merchants"
+unlock_required_buildings = ["solar_plant"]
+archetype = "tower"
+color = [0.76, 0.84, 0.92]
+description = "High-speed communications spire providing island-wide Telecom coverage for Digital Citizens."
+
+[[buildings]]
+id = "aerodrome"
+name = "Skyport Aerodrome"
+max_hp = 1000
+category = "military"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 320
+resource_cost = { bricks = 8, steel = 6, tools = 3 }
+upkeep_per_min = 14.0
+trainable_units = ["scout_gyro", "cargo_airship"]
+unlock_tier = "merchants"
+unlock_required_buildings = ["chip_fab"]
+archetype = "harbor"
+color = [0.42, 0.52, 0.68]
+description = "Modern hangar & helipad constructing Recon Gyrocopters and Sky-Courier Airships that fly over any terrain."

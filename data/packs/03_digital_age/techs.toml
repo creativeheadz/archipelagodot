@@ -1,0 +1,29 @@
+[[techs]]
+id = "smart_grid"
+name = "Smart Grid Telemetry"
+required_building = "solar_plant"
+gold_cost = 260
+resource_cost = { microchips = 4, steel = 4 }
+research_seconds = 16.0
+effect = { kind = "production_speed", target_building = "chip_fab", multiplier = 1.35 }
+description = "Automated cleanroom telemetry boosts Microchip Fab output speed by +35%."
+
+[[techs]]
+id = "automated_logistics"
+name = "Automated Logistics Routing"
+required_building = "data_tower"
+gold_cost = 280
+resource_cost = { electronics = 4 }
+research_seconds = 18.0
+effect = { kind = "carrier_speed", multiplier = 1.30 }
+description = "Digital dispatch boosts Market Cart & carrier logistics speed by +30%."
+
+[[techs]]
+id = "digital_commerce"
+name = "Digital Archipelago Exchange"
+required_building = "data_tower"
+gold_cost = 320
+resource_cost = { electronics = 5, manuscripts = 5 }
+research_seconds = 20.0
+effect = { kind = "tax_bonus", multiplier = 1.25 }
+description = "High-speed maritime commerce increases all citizen tax revenue by +25%."

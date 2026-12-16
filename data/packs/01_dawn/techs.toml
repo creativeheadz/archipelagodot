@@ -1,0 +1,21 @@
+# Optional Tech Upgrades (researched once unlocked)
+
+[[techs]]
+id = "double_bit_axes"
+name = "Double-Bit Axes"
+required_building = "barracks"
+gold_cost = 120
+resource_cost = { wood = 10, tools = 4 }
+research_seconds = 12.0
+effect = { kind = "production_speed", target_building = "woodcutter", multiplier = 1.30 }
+description = "Woodcutters chop 30% faster."
+
+[[techs]]
+id = "cartwrights"
+name = "Iron-Rimmed Carts"
+required_building = "marketplace"
+gold_cost = 140
+resource_cost = { wood = 12, tools = 4 }
+research_seconds = 14.0
+effect = { kind = "carrier_speed", multiplier = 1.35 }
+description = "Market Carts haul goods 35% faster along island roads."

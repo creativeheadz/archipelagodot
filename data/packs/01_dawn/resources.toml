@@ -1,0 +1,119 @@
+[[resources]]
+id = "wood"
+name = "Wood"
+category = "raw"
+market_price = 5
+starting_amount = 55
+color = [0.56, 0.36, 0.18]
+
+[[resources]]
+id = "stone"
+name = "Stone"
+category = "raw"
+market_price = 8
+starting_amount = 24
+color = [0.58, 0.60, 0.63]
+
+[[resources]]
+id = "tools"
+name = "Tools"
+category = "strategic"
+market_price = 18
+starting_amount = 28
+color = [0.42, 0.50, 0.62]
+
+[[resources]]
+id = "bricks"
+name = "Bricks"
+category = "processed"
+market_price = 12
+starting_amount = 0
+color = [0.74, 0.33, 0.24]
+
+[[resources]]
+id = "fish"
+name = "Fish"
+category = "food"
+market_price = 6
+starting_amount = 18
+color = [0.32, 0.65, 0.85]
+
+[[resources]]
+id = "meat"
+name = "Meat"
+category = "food"
+market_price = 7
+starting_amount = 8
+color = [0.78, 0.32, 0.30]
+
+[[resources]]
+id = "wool"
+name = "Wool"
+category = "raw"
+market_price = 7
+starting_amount = 0
+color = [0.92, 0.90, 0.84]
+
+[[resources]]
+id = "cloth"
+name = "Cloth"
+category = "consumer"
+market_price = 14
+starting_amount = 0
+color = [0.85, 0.78, 0.62]
+
+[[resources]]
+id = "hops"
+name = "Hops"
+category = "raw"
+market_price = 7
+starting_amount = 0
+color = [0.45, 0.70, 0.30]
+
+[[resources]]
+id = "alcohol"
+name = "Ale"
+category = "consumer"
+market_price = 15
+starting_amount = 0
+color = [0.84, 0.62, 0.22]
+
+[[resources]]
+id = "charcoal"
+name = "Charcoal"
+category = "processed"
+market_price = 9
+starting_amount = 0
+color = [0.22, 0.22, 0.24]
+
+[[resources]]
+id = "iron_ore"
+name = "Iron Ore"
+category = "raw"
+market_price = 10
+starting_amount = 0
+color = [0.46, 0.34, 0.30]
+
+[[resources]]
+id = "iron"
+name = "Iron"
+category = "processed"
+market_price = 16
+starting_amount = 0
+color = [0.54, 0.58, 0.66]
+
+[[resources]]
+id = "brine"
+name = "Brine"
+category = "raw"
+market_price = 8
+starting_amount = 0
+color = [0.68, 0.82, 0.88]
+
+[[resources]]
+id = "salt"
+name = "Salt"
+category = "consumer"
+market_price = 20
+starting_amount = 0
+color = [0.95, 0.96, 0.98]

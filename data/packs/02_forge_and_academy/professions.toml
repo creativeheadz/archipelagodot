@@ -1,0 +1,36 @@
+[[professions]]
+id = "master_smith"
+name = "Master Blacksmith"
+role = "crafter"
+move_speed = 1.9
+carry_capacity = 1
+work_duration = 5.0
+color = [0.88, 0.44, 0.22]
+description = "Forges refined Steel ingots inside the Metal Forge."
+
+[[professions]]
+id = "scholar"
+name = "Academy Scholar"
+role = "scholar"
+move_speed = 2.0
+carry_capacity = 1
+work_duration = 5.0
+color = [0.28, 0.46, 0.76]
+description = "Produces Manuscripts and accelerates research inside the Royal Academy."
+
+[[professions]]
+id = "crossbowman"
+name = "Crossbowman"
+building_damage_mult = 0.35
+role = "soldier"
+move_speed = 3.2
+carry_capacity = 0
+work_duration = 1.0
+max_hp = 75
+attack_damage = 16
+attack_range = 5.2
+attack_cooldown = 1.35
+train_time = 9.0
+train_cost = { gold = 80, wood = 3, steel = 1 }
+color = [0.22, 0.42, 0.82]
+description = "Ranged marksman armed with a steel-prodded crossbow."

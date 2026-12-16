@@ -1,0 +1,15 @@
+[[resources]]
+id = "steel"
+name = "Steel"
+category = "strategic"
+market_price = 28
+starting_amount = 0
+color = [0.64, 0.72, 0.82]
+
+[[resources]]
+id = "manuscripts"
+name = "Manuscripts"
+category = "consumer"
+market_price = 24
+starting_amount = 0
+color = [0.90, 0.84, 0.62]

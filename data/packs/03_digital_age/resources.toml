@@ -1,0 +1,31 @@
+[[resources]]
+id = "silicon"
+name = "Silicon Wafers"
+category = "processed"
+market_price = 18
+starting_amount = 0
+color = [0.58, 0.72, 0.88]
+
+[[resources]]
+id = "microchips"
+name = "Microchips"
+category = "strategic"
+market_price = 32
+starting_amount = 0
+color = [0.28, 0.76, 0.72]
+
+[[resources]]
+id = "electronics"
+name = "Electronics"
+category = "consumer"
+market_price = 40
+starting_amount = 0
+color = [0.34, 0.78, 0.96]
+
+[[resources]]
+id = "composite"
+name = "Composites"
+category = "strategic"
+market_price = 30
+starting_amount = 0
+color = [0.48, 0.56, 0.66]

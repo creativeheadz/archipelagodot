@@ -1,0 +1,84 @@
+# Advances Guildfolk into Tier 5: Digital Citizens (Modern Eco-Urban Epoch)
+
+[[tier_patches]]
+target_tier_id = "merchants"
+set_next_tier_id = "innovators"
+add_required_buildings = ["solar_plant", "data_tower"]
+add_service_needs = [
+    { service_tag = "power", required_for_upgrade = true },
+    { service_tag = "telecom", required_for_upgrade = true },
+]
+add_needs = [
+    { resource_or_tag = "electronics", rate_per_10_pop_per_min = 1.0, required_for_upgrade = true, stall_price_gold = 34 },
+]
+
+[[tiers]]
+id = "innovators"
+name = "Digital Citizens"
+order = 5
+max_residents_per_house = 60
+base_tax_per_pop_per_min = 12.5
+min_island_pop_for_upgrade = 300
+upgrade_cost = { steel = 4, microchips = 2, composite = 2 }
+roof_color = [0.22, 0.28, 0.36]
+wall_color = [0.94, 0.96, 0.98]
+
+[[tiers.needs]]
+resource_or_tag = "food"
+rate_per_10_pop_per_min = 3.2
+required_for_upgrade = true
+stall_price_gold = 6
+
+[[tiers.needs]]
+resource_or_tag = "cloth"
+rate_per_10_pop_per_min = 2.0
+required_for_upgrade = true
+stall_price_gold = 14
+
+[[tiers.needs]]
+resource_or_tag = "alcohol"
+rate_per_10_pop_per_min = 2.0
+required_for_upgrade = true
+stall_price_gold = 15
+
+[[tiers.needs]]
+resource_or_tag = "salt"
+rate_per_10_pop_per_min = 1.6
+required_for_upgrade = true
+stall_price_gold = 20
+
+[[tiers.needs]]
+resource_or_tag = "manuscripts"
+rate_per_10_pop_per_min = 1.6
+required_for_upgrade = true
+stall_price_gold = 24
+
+[[tiers.needs]]
+resource_or_tag = "electronics"
+rate_per_10_pop_per_min = 1.4
+required_for_upgrade = true
+stall_price_gold = 34
+
+[[tiers.service_needs]]
+service_tag = "market"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "chapel"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "tavern"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "academy"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "power"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "telecom"
+required_for_upgrade = true

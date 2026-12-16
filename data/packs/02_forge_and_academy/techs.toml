@@ -1,0 +1,19 @@
+[[techs]]
+id = "metallurgy"
+name = "Crucible Metallurgy"
+required_building = "metal_forge"
+gold_cost = 180
+resource_cost = { iron = 6, charcoal = 6 }
+research_seconds = 14.0
+effect = { kind = "production_speed", target_building = "toolmaker", multiplier = 1.40 }
+description = "Refined bellows boost Toolmaker output speed by 40%."
+
+[[techs]]
+id = "scholasticism"
+name = "Guild Scholasticism"
+required_building = "academy"
+gold_cost = 200
+resource_cost = { manuscripts = 4, wood = 10 }
+research_seconds = 15.0
+effect = { kind = "tax_bonus", multiplier = 1.20 }
+description = "Trained scribes & market ledgers increase citizen tax revenue by 20%."

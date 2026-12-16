@@ -1,0 +1,12 @@
+Font Credits — Archipelago (Godot Edition)
+==========================================
+
+All bundled fonts are licensed under the SIL Open Font License 1.1 (OFL-1.1):
+
+- LiberationSerif-Regular.ttf, LiberationSerif-Bold.ttf
+  Liberation Fonts (Red Hat / Ascender Corporation), SIL OFL 1.1.
+  Used for titles, headers, and period ledger typography.
+
+- LiberationSans-Regular.ttf, LiberationSans-Bold.ttf
+  Liberation Fonts (Red Hat / Ascender Corporation), SIL OFL 1.1.
+  Used for body text, inspector labels, and tabular resource figures.

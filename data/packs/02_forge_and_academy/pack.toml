@@ -1,0 +1,7 @@
+id = "forge_academy"
+name = "Expansion: Metal Forge & Royal Academy"
+version = "0.1.0"
+author = "Plug-and-Play Demo Pack"
+description = "Slotted-in expansion demonstrating how new resources (Steel, Manuscripts), professions (Master Smith, Scholar, Crossbowman), buildings (Metal Forge, Academy, Archery Range), and township progression gates plug cleanly into the framework."
+load_order = 20
+enabled_by_default = true

@@ -1,0 +1,128 @@
+[[tiers]]
+id = "pioneers"
+name = "Founders"
+order = 1
+max_residents_per_house = 8
+base_tax_per_pop_per_min = 2.0
+next_tier_id = "settlers"
+min_island_pop_for_upgrade = 20
+upgrade_cost = { wood = 2, tools = 1 }
+roof_color = [0.64, 0.48, 0.30]
+wall_color = [0.76, 0.68, 0.54]
+
+[[tiers.needs]]
+resource_or_tag = "food"
+rate_per_10_pop_per_min = 2.2
+required_for_upgrade = true
+stall_price_gold = 6
+
+[[tiers.needs]]
+resource_or_tag = "cloth"
+rate_per_10_pop_per_min = 1.2
+required_for_upgrade = true
+stall_price_gold = 14
+
+[[tiers.service_needs]]
+service_tag = "market"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "chapel"
+required_for_upgrade = true
+
+# ---------------------------------------------------------
+[[tiers]]
+id = "settlers"
+name = "Homesteaders"
+order = 2
+max_residents_per_house = 16
+base_tax_per_pop_per_min = 3.6
+next_tier_id = "citizens"
+min_island_pop_for_upgrade = 64
+upgrade_cost = { wood = 3, bricks = 3, tools = 2 }
+roof_color = [0.72, 0.30, 0.22]
+wall_color = [0.88, 0.84, 0.74]
+
+[[tiers.needs]]
+resource_or_tag = "food"
+rate_per_10_pop_per_min = 2.5
+required_for_upgrade = true
+stall_price_gold = 6
+
+[[tiers.needs]]
+resource_or_tag = "cloth"
+rate_per_10_pop_per_min = 1.6
+required_for_upgrade = true
+stall_price_gold = 14
+
+[[tiers.needs]]
+resource_or_tag = "alcohol"
+rate_per_10_pop_per_min = 1.5
+required_for_upgrade = true
+stall_price_gold = 15
+
+[[tiers.needs]]
+resource_or_tag = "salt"
+rate_per_10_pop_per_min = 1.0
+required_for_upgrade = true
+stall_price_gold = 20
+
+[[tiers.service_needs]]
+service_tag = "market"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "chapel"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "tavern"
+required_for_upgrade = true
+
+# ---------------------------------------------------------
+[[tiers]]
+id = "citizens"
+name = "Townsfolk"
+order = 3
+max_residents_per_house = 28
+base_tax_per_pop_per_min = 5.8
+min_island_pop_for_upgrade = 140
+upgrade_cost = { bricks = 5, tools = 3 }
+roof_color = [0.36, 0.42, 0.56]
+wall_color = [0.92, 0.90, 0.84]
+
+[[tiers.needs]]
+resource_or_tag = "food"
+rate_per_10_pop_per_min = 2.8
+required_for_upgrade = true
+stall_price_gold = 6
+
+[[tiers.needs]]
+resource_or_tag = "cloth"
+rate_per_10_pop_per_min = 1.8
+required_for_upgrade = true
+stall_price_gold = 14
+
+[[tiers.needs]]
+resource_or_tag = "alcohol"
+rate_per_10_pop_per_min = 1.8
+required_for_upgrade = true
+stall_price_gold = 15
+
+[[tiers.needs]]
+resource_or_tag = "salt"
+rate_per_10_pop_per_min = 1.4
+required_for_upgrade = true
+stall_price_gold = 20
+
+[[tiers.service_needs]]
+service_tag = "market"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "chapel"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "tavern"
+required_for_upgrade = true

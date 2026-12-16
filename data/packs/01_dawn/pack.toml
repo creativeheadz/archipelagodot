@@ -1,0 +1,7 @@
+id = "dawn"
+name = "Dawn of the Archipelago"
+version = "0.1.0"
+author = "Core Framework"
+description = "The founding economy (Founders -> Homesteaders -> Townsfolk): market stalls, road-bound cart logistics, the harbour fleet, and the first directable villagers, scouts and soldiers."
+load_order = 10
+enabled_by_default = true

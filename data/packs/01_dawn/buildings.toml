@@ -1,0 +1,486 @@
+# Dawn of the Archipelago: founding buildings (plus Harbor / Barracks / Watchtower)
+# Every building is plug-and-play: slot a new [[buildings]] entry in any pack!
+
+[[buildings]]
+id = "road"
+name = "Dirt Road"
+category = "infrastructure"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 2
+resource_cost = {}
+upkeep_per_min = 0.0
+archetype = "road"
+color = [0.64, 0.53, 0.38]
+description = "Connects workshops to your Marketplace/Warehouse so Market Carts move swiftly."
+
+[[buildings]]
+id = "paved_road"
+name = "Cobbled Road"
+category = "infrastructure"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 3
+resource_cost = { stone = 1 }
+upkeep_per_min = 0.0
+unlock_min_pop = 8
+archetype = "road"
+paved = true
+color = [0.49, 0.48, 0.45]
+description = "Cobbles for a new road, or laid over a Dirt Road. Carts and townsfolk move about a quarter faster than on dirt."
+
+[[buildings]]
+id = "warehouse"
+name = "Coastal Contor"
+max_hp = 2400
+category = "infrastructure"
+footprint = [3, 2]
+placement = "coast"
+gold_cost = 180
+resource_cost = { wood = 12, tools = 4 }
+upkeep_per_min = 6.0
+influence_radius = 12.0
+spawns_carriers = 2
+carrier_profession = "market_carrier"
+trainable_units = ["fishing_boat", "trade_ship"]
+archetype = "warehouse"
+color = [0.72, 0.56, 0.36]
+description = "Your island's coastal hub & treasury storehouse. Claims territory, dispatches Market Carts, and launches early boats."
+
+[[buildings]]
+id = "marketplace"
+name = "Marketplace"
+max_hp = 1200
+category = "infrastructure"
+footprint = [3, 3]
+placement = "land"
+gold_cost = 140
+resource_cost = { wood = 10, tools = 2 }
+upkeep_per_min = 5.0
+influence_radius = 12.0
+service_tags = ["market"]
+spawns_carriers = 2
+carrier_profession = "market_carrier"
+archetype = "marketplace"
+color = [0.80, 0.44, 0.28]
+description = "Heart of a settlement. Claims land, provides Market access, and dispatches Market Carts."
+
+[[buildings]]
+id = "pioneer_house"
+name = "House"
+category = "housing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 25
+resource_cost = { wood = 3 }
+upkeep_per_min = 0.0
+is_housing = true
+starting_tier = "pioneers"
+archetype = "house"
+color = [0.76, 0.68, 0.54]
+description = "Starts as a Founder's hut. Grows into richer homes on its own as its residents' needs are met."
+
+# --- Founder Gathering & Food ---
+[[buildings]]
+id = "woodcutter"
+name = "Woodcutter's Hut"
+category = "gathering"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "forest"
+nearby_radius = 6.0
+gold_cost = 40
+resource_cost = { wood = 2, tools = 1 }
+upkeep_per_min = 4.0
+profession = "woodcutter"
+cycle_seconds = 5.0
+outputs = { wood = 1 }
+archetype = "cabin"
+color = [0.55, 0.36, 0.20]
+description = "Chops timber from nearby woods. Essential starting building for expansion."
+
+[[buildings]]
+id = "stonemason"
+name = "Stonemason"
+category = "gathering"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "stone_deposit"
+nearby_radius = 4.5
+gold_cost = 60
+resource_cost = { wood = 4, tools = 2 }
+upkeep_per_min = 6.0
+profession = "stonecutter"
+cycle_seconds = 6.5
+outputs = { stone = 1 }
+archetype = "quarry"
+color = [0.58, 0.60, 0.64]
+description = "Rock chipper & quarry hut. Must be placed near stone outcrops."
+
+[[buildings]]
+id = "fisher"
+name = "Fisher's Hut"
+category = "food"
+footprint = [2, 2]
+placement = "coast"
+gold_cost = 45
+resource_cost = { wood = 4, tools = 1 }
+upkeep_per_min = 4.0
+profession = "fisher"
+cycle_seconds = 5.0
+outputs = { fish = 1 }
+archetype = "dock_hut"
+color = [0.34, 0.60, 0.78]
+description = "Built on shorelines to haul fresh fish for Founders and Homesteaders."
+
+[[buildings]]
+id = "hunter"
+name = "Hunting Lodge"
+category = "food"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "forest"
+nearby_radius = 6.0
+gold_cost = 50
+resource_cost = { wood = 4, tools = 1 }
+upkeep_per_min = 4.5
+profession = "hunter"
+cycle_seconds = 6.0
+outputs = { meat = 1 }
+archetype = "cabin"
+color = [0.38, 0.56, 0.30]
+description = "Hunts wild game in nearby forests to supply Meat."
+
+[[buildings]]
+id = "food_stall"
+name = "Food Market Stall"
+max_hp = 200
+category = "civic"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 30
+resource_cost = { wood = 2 }
+upkeep_per_min = 1.5
+influence_radius = 10.0
+sells_resources = ["fish", "meat"]
+archetype = "stall"
+color = [0.84, 0.44, 0.28]
+description = "Market stall selling Fish & Meat to nearby residents for Gold."
+
+# --- Founder -> Homesteader Progression ---
+[[buildings]]
+id = "chapel"
+name = "Chapel"
+max_hp = 800
+category = "civic"
+footprint = [2, 3]
+placement = "land"
+gold_cost = 100
+resource_cost = { wood = 6, stone = 4, tools = 2 }
+upkeep_per_min = 8.0
+influence_radius = 14.0
+service_tags = ["chapel"]
+unlock_min_pop = 8
+archetype = "chapel"
+color = [0.84, 0.80, 0.74]
+description = "Spiritual heart of the hamlet. Founder houses need one in reach before they grow into Homesteader homes."
+
+[[buildings]]
+id = "sheep_farm"
+name = "Sheep Farm"
+category = "gathering"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 70
+resource_cost = { wood = 5, tools = 1 }
+upkeep_per_min = 5.0
+profession = "shepherd"
+cycle_seconds = 5.5
+outputs = { wool = 1 }
+unlock_min_pop = 8
+archetype = "farm"
+color = [0.88, 0.85, 0.72]
+description = "Raises sheep on island pastures to supply Wool (2 Sheep Farms feed 1 Weaver)."
+
+[[buildings]]
+id = "weaver"
+name = "Weaver's Hut"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 80
+resource_cost = { wood = 5, tools = 2 }
+upkeep_per_min = 6.0
+profession = "weaver"
+cycle_seconds = 5.5
+inputs = { wool = 1 }
+outputs = { cloth = 1 }
+unlock_min_pop = 8
+archetype = "workshop"
+color = [0.76, 0.44, 0.48]
+description = "Weaves Wool into Cloth for Homesteader garments."
+
+[[buildings]]
+id = "cloth_stall"
+name = "Cloth Market Stall"
+max_hp = 200
+category = "civic"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 35
+resource_cost = { wood = 2 }
+upkeep_per_min = 1.5
+influence_radius = 10.0
+sells_resources = ["cloth"]
+unlock_min_pop = 8
+archetype = "stall"
+color = [0.74, 0.36, 0.62]
+description = "Sells woven Cloth to nearby houses, earning Gold and letting them grow into Homesteader homes."
+
+# --- Homesteader Industry & Townsfolk Prep ---
+[[buildings]]
+id = "hop_farm"
+name = "Hop Plantation"
+category = "gathering"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 90
+resource_cost = { wood = 6, tools = 2 }
+upkeep_per_min = 6.0
+profession = "hop_farmer"
+cycle_seconds = 5.5
+outputs = { hops = 1 }
+unlock_tier = "settlers"
+archetype = "farm"
+color = [0.46, 0.68, 0.32]
+description = "Grows aromatic hops for brewing Ale."
+
+[[buildings]]
+id = "brewery"
+name = "Brewery"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 110
+resource_cost = { wood = 6, stone = 3, tools = 2 }
+upkeep_per_min = 7.0
+profession = "brewer"
+cycle_seconds = 5.5
+inputs = { hops = 1 }
+outputs = { alcohol = 1 }
+unlock_tier = "settlers"
+archetype = "workshop"
+color = [0.80, 0.56, 0.24]
+description = "Brews Hops into Ale for your Tavern."
+
+[[buildings]]
+id = "tavern"
+name = "Tavern"
+max_hp = 800
+category = "civic"
+footprint = [2, 3]
+placement = "land"
+gold_cost = 140
+resource_cost = { wood = 8, stone = 4, tools = 2 }
+upkeep_per_min = 9.0
+influence_radius = 14.0
+service_tags = ["tavern"]
+sells_resources = ["alcohol"]
+unlock_tier = "settlers"
+archetype = "tavern"
+color = [0.68, 0.40, 0.26]
+description = "Serves Ale and lifts Homesteader spirits. Needed before homes grow into Townsfolk houses."
+
+[[buildings]]
+id = "charcoal_burner"
+name = "Charcoal Burner"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 75
+resource_cost = { wood = 4, tools = 1 }
+upkeep_per_min = 5.0
+profession = "charcoal_burner"
+cycle_seconds = 5.5
+inputs = { wood = 1 }
+outputs = { charcoal = 1 }
+unlock_tier = "settlers"
+archetype = "kiln"
+color = [0.30, 0.28, 0.30]
+description = "Converts Wood into Charcoal to fuel Smelters and Forges."
+
+[[buildings]]
+id = "ore_mine"
+name = "Iron Ore Mine"
+category = "gathering"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "iron_deposit"
+nearby_radius = 3.5
+gold_cost = 140
+resource_cost = { wood = 8, tools = 3 }
+upkeep_per_min = 10.0
+profession = "ore_miner"
+cycle_seconds = 6.5
+outputs = { iron_ore = 1 }
+unlock_tier = "settlers"
+archetype = "mine"
+color = [0.46, 0.34, 0.32]
+description = "Extracts Iron Ore from mountain ore veins."
+
+[[buildings]]
+id = "ore_smelter"
+name = "Ore Smelter"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 150
+resource_cost = { wood = 6, stone = 4, tools = 2 }
+upkeep_per_min = 10.0
+profession = "smelter"
+cycle_seconds = 6.5
+inputs = { iron_ore = 1, charcoal = 1 }
+outputs = { iron = 1 }
+unlock_tier = "settlers"
+archetype = "forge"
+color = [0.72, 0.38, 0.26]
+description = "Smelts Iron Ore and Charcoal into Iron bars."
+
+[[buildings]]
+id = "toolmaker"
+name = "Toolmaker"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 160
+resource_cost = { wood = 6, stone = 4, tools = 2 }
+upkeep_per_min = 11.0
+profession = "toolsmith"
+cycle_seconds = 6.5
+inputs = { iron = 1, wood = 1 }
+outputs = { tools = 2 }
+unlock_tier = "settlers"
+archetype = "forge"
+color = [0.44, 0.52, 0.64]
+description = "Crafts Tools from Iron & Wood — critical to keep your expansion sustainable."
+
+[[buildings]]
+id = "brickworks"
+name = "Brickworks"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 120
+resource_cost = { wood = 6, stone = 4, tools = 2 }
+upkeep_per_min = 8.0
+profession = "brickmaker"
+cycle_seconds = 6.0
+inputs = { stone = 1 }
+outputs = { bricks = 2 }
+unlock_tier = "settlers"
+archetype = "kiln"
+color = [0.76, 0.34, 0.24]
+description = "Fires Stone into Bricks needed for Townsfolk homes and civic monuments."
+
+[[buildings]]
+id = "salt_mine"
+name = "Salt Mine"
+category = "gathering"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "salt_deposit"
+nearby_radius = 3.5
+gold_cost = 160
+resource_cost = { wood = 8, tools = 3 }
+upkeep_per_min = 12.0
+profession = "salt_miner"
+cycle_seconds = 6.5
+outputs = { brine = 1 }
+unlock_tier = "settlers"
+archetype = "mine"
+color = [0.74, 0.84, 0.90]
+description = "Costly to run: draws salt brine from the deposit. Only pays once your town is sizable."
+
+[[buildings]]
+id = "salt_works"
+name = "Salt Works"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 150
+resource_cost = { wood = 6, stone = 4, tools = 2 }
+upkeep_per_min = 11.0
+profession = "salt_boiler"
+cycle_seconds = 6.5
+inputs = { brine = 1, wood = 1 }
+outputs = { salt = 1 }
+unlock_tier = "settlers"
+archetype = "workshop"
+color = [0.90, 0.92, 0.95]
+description = "Refines Brine and Wood into Table Salt."
+
+[[buildings]]
+id = "salt_stall"
+name = "Salt Market Stall"
+max_hp = 200
+category = "civic"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 40
+resource_cost = { wood = 2 }
+upkeep_per_min = 2.0
+influence_radius = 10.0
+sells_resources = ["salt"]
+unlock_tier = "settlers"
+archetype = "stall"
+color = [0.90, 0.92, 0.98]
+description = "Sells Salt at high profit margins to Homesteaders and Townsfolk."
+
+# --- Military, Naval & Defense ---
+[[buildings]]
+id = "harbor"
+name = "Harbor Shipyard"
+max_hp = 1000
+category = "military"
+footprint = [3, 2]
+placement = "coast"
+gold_cost = 160
+resource_cost = { wood = 12, tools = 3 }
+upkeep_per_min = 7.0
+trainable_units = ["fishing_boat", "trade_ship", "troop_transport"]
+unlock_min_pop = 6
+archetype = "harbor"
+color = [0.56, 0.42, 0.26]
+description = "Coastal Shipyard: constructs Fishing Boats, Goods Trade Ships, and Troop Transports for overseas expeditions."
+
+[[buildings]]
+id = "barracks"
+name = "Town Barracks"
+max_hp = 1000
+category = "military"
+footprint = [3, 3]
+placement = "land"
+gold_cost = 140
+resource_cost = { wood = 10, stone = 6, tools = 2 }
+upkeep_per_min = 8.0
+trainable_units = ["villager", "scout", "militiaman"]
+unlock_min_pop = 12
+archetype = "barracks"
+color = [0.64, 0.28, 0.24]
+description = "Garrison and drill yard: trains directable Villagers, Scouts, and Militiamen."
+
+[[buildings]]
+id = "watchtower"
+name = "Watchtower"
+max_hp = 900
+category = "military"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 85
+resource_cost = { wood = 4, stone = 5 }
+upkeep_per_min = 4.0
+unlock_tier = "settlers"
+behavior_id = "watchtower_defense"
+archetype = "tower"
+color = [0.56, 0.56, 0.58]
+description = "Automatically fires arrows at nearby Corsair Raiders within range."
