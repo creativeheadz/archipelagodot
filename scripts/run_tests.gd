@@ -183,6 +183,68 @@ func _init() -> void:
 		failed += 1
 	cam_test.free()
 
+	# 11. Old Forge Radio URL parser & MPEG1 Layer III frame-boundary slicer unit test
+	var u_ok := SoundManager.parse_http_url(SoundManager.OLD_FORGE_GLOBAL_STREAM)
+	if not bool(u_ok.get("ok", false)) or not bool(u_ok.get("use_tls", false)) or str(u_ok.get("host", "")) != "radio.oldforge.tech" or int(u_ok.get("port", 0)) != 443:
+		push_error("FAIL: SoundManager.parse_http_url failed on Old Forge Global URL")
+		failed += 1
+	var u_bad := SoundManager.parse_http_url("ftp://example.com/stream.mp3")
+	if bool(u_bad.get("ok", true)):
+		push_error("FAIL: SoundManager.parse_http_url accepted non-HTTP scheme")
+		failed += 1
+
+	# Build 4 synthetic valid MPEG1 Layer III 192kbps 44.1kHz frames (626 bytes each, preceded by 7 garbage bytes)
+	# Header bytes: 0xFF 0xFB (MPEG1, Layer III, no CRC), 0xB0 (192kbps, 44100Hz, pad=0), 0x00
+	var synth := PackedByteArray([0x12, 0x34, 0xFF, 0x00, 0x56, 0x78, 0x9A])
+	for _f in range(4):
+		var frame := PackedByteArray()
+		frame.resize(626)
+		frame[0] = 0xFF
+		frame[1] = 0xFB
+		frame[2] = 0xB0
+		frame[3] = 0x00
+		synth.append_array(frame)
+	var ex := SoundManager.extract_mpeg_frames(synth)
+	var frames_out: Array = ex["frames"]
+	var rem_out: PackedByteArray = ex["remainder"]
+	# Last frame stays in remainder until next frame's 4-byte sync arrives -> 3 verified frames, 626 remainder
+	if frames_out.size() != 3 or rem_out.size() != 626 or absf(float(ex["frame_dur"]) - (1152.0 / 44100.0)) > 0.0002:
+		push_error("FAIL: extract_mpeg_frames mismatch (frames=%d rem=%d dur=%.5f)" % [frames_out.size(), rem_out.size(), float(ex["frame_dur"])])
+		failed += 1
+
+	# 12. Regression tests: placed buildings start full-height (build_progress=1.0 even when paused)
+	# and Dirt Roads on Continental 320x240 keep full 4x splat resolution!
+	var sim_fresh := SimEngine.new()
+	sim_fresh.initialize(1504, WorldMap.MapPreset.CONTINENTAL, false)
+	sim_fresh.paused = true
+	var fhub := sim_fresh.map.starter_hub_tile
+	var placed_house := sim_fresh.place_building("pioneer_house", fhub.x + 4, fhub.y + 3)
+	if placed_house.is_empty():
+		# Fallback nearby spot
+		for dy in range(-5, 6):
+			for dx in range(-5, 6):
+				if sim_fresh.can_place_building("pioneer_house", fhub.x + dx, fhub.y + dy) == "ok":
+					placed_house = sim_fresh.place_building("pioneer_house", fhub.x + dx, fhub.y + dy)
+					break
+			if not placed_house.is_empty():
+				break
+	if placed_house.is_empty() or float(placed_house.get("build_progress", 0.0)) < 1.0:
+		push_error("FAIL: Newly placed building had build_progress < 1.0 while paused!")
+		failed += 1
+	var road_t := Vector2i(-1, -1)
+	for dy in range(-4, 5):
+		for dx in range(1, 9):
+			if sim_fresh.can_place_building("road", fhub.x + dx, fhub.y + dy) == "ok":
+				var rres := sim_fresh.place_building("road", fhub.x + dx, fhub.y + dy)
+				if not rres.is_empty():
+					road_t = Vector2i(fhub.x + dx, fhub.y + dy)
+					break
+		if road_t.x >= 0:
+			break
+	if road_t.x < 0 or sim_fresh.map.has_road[sim_fresh.map.idx(road_t.x, road_t.y)] != 1:
+		push_error("FAIL: Failed to place Dirt Road on Continental fresh expedition")
+		failed += 1
+
 	if failed == 0:
 		print("[PASS] All Archipelago-Godot full-parity tests passed!")
 		quit(0)

@@ -155,7 +155,7 @@ func _apply_transform() -> void:
 	camera.look_at_from_position(current_pos + offset, current_pos, Vector3.UP)
 
 
-func screen_to_ground(screen_pos: Vector2, ground_y: float = 0.55) -> Vector3:
+func screen_to_ground(screen_pos: Vector2, map: WorldMap = null, ground_y: float = 0.55) -> Vector3:
 	if camera == null:
 		return Vector3.ZERO
 	var ray_o := camera.project_ray_origin(screen_pos)
@@ -165,7 +165,17 @@ func screen_to_ground(screen_pos: Vector2, ground_y: float = 0.55) -> Vector3:
 	var t := (ground_y - ray_o.y) / ray_d.y
 	if t < 0.0:
 		return current_pos
-	return ray_o + ray_d * t
+	var hit := ray_o + ray_d * t
+	# Refine against actual sculpted terrain heightfield so picking is accurate on beaches & hills!
+	if map != null:
+		for _iter in range(5):
+			var h := maxf(0.0, map.sample_height(hit.x, hit.z))
+			var nt := (h - ray_o.y) / ray_d.y
+			if nt < 0.0:
+				break
+			hit = ray_o + ray_d * lerpf(t, nt, 0.72)
+			t = lerpf(t, nt, 0.72)
+	return hit
 
 
 func serialize_pose() -> Dictionary:

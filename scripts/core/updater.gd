@@ -113,6 +113,9 @@ func get_info() -> Dictionary:
 func get_local_changelog() -> String:
 	return """Archipelago %s (Godot 4.4 — Lantern Diorama)
 
+• Live Old Forge Radio streaming (radio.oldforge.tech Global & UK MP3 streams + live AzuraCast Now-Playing metadata)
+• Custom Music Folder (.ogg / .mp3 / .wav) & Custom MP3 Radio Stream URL support, plus independent channel toggles
+• Crisp 4× Dirt & Cobbled Roads across all map sizes (readable on grass, yards & coastal sand), full-height building placement even while paused, accurate terrain picking & fixed Space-pan vs Pause
 • Autonomous AI Rival Island Cultures & Full Diplomacy (gifts, trade pacts, alliances, specialty trade, war, peace reparations, vassalage & annexation)
 • Combat, Skirmish Mode with Corsair Raiders, Watchtower defense bolts, building siege damage, fire/smoke/rubble & passive repair
 • Drag box-selection, double-click select type in view, Box/Line/Wedge/Loose formations & 3D Meeting Point flags

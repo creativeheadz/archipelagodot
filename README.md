@@ -1,8 +1,8 @@
-# Archipelagodot (`v0.2.1`) — Archipelago in Godot 4 (`Lantern Diorama`)
+# Archipelagodot (`v0.2.2`) — Archipelago in Godot 4 (`Lantern Diorama`)
 
 A standalone **Godot 4.4 (GDScript, Forward+ Vulkan)** edition of **Archipelago** — an island city-builder & real-time strategy game built around [`docs/DESIGN_BIBLE.md`](docs/DESIGN_BIBLE.md) ("Lantern Diorama").
 
-It loads layered TOML content packs (`data/packs/01_dawn`, `02_forge_and_academy`, `03_digital_age`), plays bundled CC0 acoustic period music, combat/victory/defeat cues & coastal surf (`assets/sounds/`), and bundles SIL OFL 1.1 serif & sans typography (`assets/fonts/`). All visual assets (3D architecture, procedural PBR materials, GLSL shaders, sculpted 20-bone Mixamo-compatible `.glb` characters, ships, and flying craft) are authored in this repository.
+It loads layered TOML content packs (`data/packs/01_dawn`, `02_forge_and_academy`, `03_digital_age`), streams live **Old Forge Radio** (`radio.oldforge.tech` Global & UK AzuraCast streams + Now-Playing metadata), plays custom local music folders (`.ogg`/`.mp3`/`.wav`), custom MP3 stream URLs, and bundled CC0 acoustic period music, combat/victory/defeat cues & coastal surf (`assets/sounds/`), and bundles SIL OFL 1.1 serif & sans typography (`assets/fonts/`). All visual assets (3D architecture, procedural PBR materials, GLSL shaders, sculpted 20-bone Mixamo-compatible `.glb` characters, ships, and flying craft) are authored in this repository.
 
 ---
 
@@ -84,8 +84,9 @@ cd archipelagodot
 - **Lantern Diorama Visuals, Mixamo Characters & Digital Age Flying Craft**:
   - Forward+ PBR with ACES tonemapping, SSAO/SSIL, 4-key lighting (**Morning · Afternoon · Dusk · Night · Cycle**), seamless sculpted terrain & depth-ramped water, 3D timber-framed architecture across 5 tiers (**Founders → Homesteaders → Townsfolk → Guildfolk → retrofitted Digital Citizens**), and warm brass/canvas **Recon Gyrocopters** & **Sky-Courier Airships**.
   - Three sculpted **20-bone Mixamo-rigged `.glb` archetypes** (`humanoid_tunic.glb`, `humanoid_gown.glb`, `humanoid_guard.glb`) with `Idle / Walk / Carry / Work` animations, `BoneAttachment3D` trade tools/weapons/carried logs & crates, conversing townsfolk pairs, and automatic drop-in Mixamo `.glb` override support (`assets/characters/mixamo/` or `user://mixamo/`).
-- **Graphics Presets, 4K UI Scale, Named+Autosaves & Update Checker**:
-  - Persisted **Low / Medium / High** graphics presets, **Auto / 100%–200% UI Scale** (`Ctrl +` / `Ctrl -` / `Ctrl 0`), **Old Forge Radio** 10-track acoustic music selector, **Named Saves + 3 rotating autosaves** with **Keep As...** promotion, and non-blocking GitHub Release update checks (`Updates`).
+- **Live Old Forge Radio, Custom Music, Graphics Presets, 4K UI Scale, Named+Autosaves & Update Checker**:
+  - Live **Old Forge Radio** streaming (`radio.oldforge.tech` Global & UK MP3 streams with AzuraCast live Now-Playing metadata & phase-aligned crossfade buffering), **Custom Music Folder** (`.ogg`/`.mp3`/`.wav`), **Custom Radio Stream URL**, and 10 bundled CC0 acoustic tracks — all with independent channel toggles & volume sliders.
+  - Persisted **Low / Medium / High** graphics presets, **Auto / 100%–200% UI Scale** (`Ctrl +` / `Ctrl -` / `Ctrl 0`), **Named Saves + 3 rotating autosaves** with **Keep As...** promotion, and non-blocking GitHub Release update checks (`Updates`).
 
 ---
 

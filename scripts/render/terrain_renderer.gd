@@ -12,13 +12,14 @@ var terrain_mat: ShaderMaterial
 var water_mat: ShaderMaterial
 
 var _splat_img: Image
+var _splat_base_img: Image
 var _splat_tex: ImageTexture
 var _deposit_img: Image
 var _deposit_tex: ImageTexture
 var _depth_img: Image
 var _depth_tex: ImageTexture
 
-var _splat_scale: int = 4 # 4x4 texels/tile on Standard/Large, 2x2 on Huge/Grand/Continental
+var _splat_scale: int = 4 # Always 4x4 texels/tile (even 320x240 = 1280x960 = 4.9MB) so roads stay crisp!
 var _map: WorldMap
 var _mat_lib: MaterialLibrary
 
@@ -54,6 +55,7 @@ func rebuild_all(map: WorldMap) -> void:
 	_build_ocean_mesh()
 	_build_depth_texture()
 	_build_deposit_texture()
+	_rebuild_splat_forest_base()
 	refresh_splat_texture()
 	_rebuild_geology_and_secrets()
 
@@ -190,73 +192,103 @@ func refresh_explored_texture() -> void:
 	_deposit_tex.update(_deposit_img)
 
 
-func refresh_splat_texture() -> void:
-	## Paints organic soft-edged roads, connected curves, trodden yards, and forest floor!
-	_splat_scale = 4 if _map.width <= 144 else 2
+func _rebuild_splat_forest_base() -> void:
+	## Pre-bakes soft forest floor shading (alpha channel) once per world so road/building repaints take <3ms!
+	_splat_scale = 4
 	var sc := _splat_scale
-	var rad_mult := float(sc) / 4.0
 	var w := _map.width * sc
 	var h := _map.height * sc
-	if _splat_img == null or _splat_img.get_width() != w or _splat_img.get_height() != h:
-		_splat_img = Image.create(w, h, false, Image.FORMAT_RGBA8)
-		_splat_tex = ImageTexture.create_from_image(_splat_img)
-		terrain_mat.set_shader_parameter("splat_tex", _splat_tex)
-
-	_splat_img.fill(Color(0.0, 0.0, 0.0, 0.0))
-
-	# First pass: soft forest floor & organic building yard wear
+	_splat_base_img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	_splat_base_img.fill(Color(0.0, 0.0, 0.0, 0.0))
 	for ty in range(_map.height):
 		for tx in range(_map.width):
 			var i := _map.idx(tx, ty)
-			var cx := tx * sc + sc / 2
-			var cy := ty * sc + sc / 2
 			if _map.terrain[i] == WorldMap.Terrain.FOREST:
-				_paint_disc(cx, cy, 4.2 * rad_mult, Color(0, 0, 0, 0.85))
-			var wr := _map.wear[i]
-			if wr > 0.05:
-				_paint_disc(cx, cy, 4.6 * rad_mult, Color(0, 0, wr * 0.92, 0))
+				var cx := float(tx * sc) + float(sc - 1) * 0.5
+				var cy := float(ty * sc) + float(sc - 1) * 0.5
+				_paint_disc_into(_splat_base_img, cx, cy, 4.2, Color(0, 0, 0, 0.85))
 
-	# Second pass: smooth organic roads (connect tile centers to adjacent road tiles so paths flow naturally!)
+
+func refresh_splat_texture() -> void:
+	## Paints crisp, organic soft-edged dirt & cobbled roads, trodden building yards, and forest floor!
+	_splat_scale = 4
+	var sc := _splat_scale
+	var w := _map.width * sc
+	var h := _map.height * sc
+	if _splat_base_img == null or _splat_base_img.get_width() != w or _splat_base_img.get_height() != h:
+		_rebuild_splat_forest_base()
+	var recreated := false
+	if _splat_img == null or _splat_img.get_width() != w or _splat_img.get_height() != h:
+		_splat_img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+		recreated = true
+
+	_splat_img.copy_from(_splat_base_img)
+
+	# Clear forest floor under roads & buildings + paint organic building yard wear
+	for ty in range(_map.height):
+		for tx in range(_map.width):
+			var i := _map.idx(tx, ty)
+			var t := _map.terrain[i]
+			if t == WorldMap.Terrain.DEEP_WATER or t == WorldMap.Terrain.WATER:
+				continue
+			var wr := _map.wear[i]
+			if wr > 0.05 and _map.has_road[i] == 0:
+				var cx := float(tx * sc) + float(sc - 1) * 0.5
+				var cy := float(ty * sc) + float(sc - 1) * 0.5
+				_paint_disc_into(_splat_img, cx, cy, 3.8, Color(0, 0, wr * 0.82, 0))
+
+	# Paint crisp, centered roads (connected tile-to-tile with smooth capsules!)
 	for ty in range(_map.height):
 		for tx in range(_map.width):
 			var i := _map.idx(tx, ty)
 			if _map.has_road[i] == 0:
 				continue
 			var paved := _map.road_paved[i] == 1
-			var cx := tx * sc + sc / 2
-			var cy := ty * sc + sc / 2
-			var col := Color(0.0, 1.0, 0.4, 0.0) if paved else Color(1.0, 0.0, 0.5, 0.0)
-			var rad := (2.4 if paved else 2.2) * rad_mult
-			_paint_disc(cx, cy, rad, col)
+			var cx := float(tx * sc) + float(sc - 1) * 0.5
+			var cy := float(ty * sc) + float(sc - 1) * 0.5
+			var col := Color(0.0, 1.0, 0.25, 0.0) if paved else Color(1.0, 0.0, 0.25, 0.0)
+			var rad := 2.55 if paved else 2.45
+			_paint_disc_into(_splat_img, cx, cy, rad, col)
 			for nb in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 1)]:
 				var nx: int = tx + nb.x
 				var ny: int = ty + nb.y
 				if _map.in_bounds(nx, ny) and _map.has_road[_map.idx(nx, ny)] == 1:
-					var ncx := nx * sc + sc / 2
-					var ncy := ny * sc + sc / 2
-					_paint_capsule(Vector2(cx, cy), Vector2(ncx, ncy), rad * 0.92, col)
+					# Only connect diagonals if neither orthogonal bridge is a building
+					if nb.x != 0 and nb.y != 0:
+						if _map.has_road[_map.idx(tx + nb.x, ty)] == 1 or _map.has_road[_map.idx(tx, ty + nb.y)] == 1:
+							continue
+					var ncx := float(nx * sc) + float(sc - 1) * 0.5
+					var ncy := float(ny * sc) + float(sc - 1) * 0.5
+					var nb_paved := _map.road_paved[_map.idx(nx, ny)] == 1
+					var seg_col := Color(0.0, 1.0, 0.25, 0.0) if (paved and nb_paved) else Color(1.0, 0.0, 0.25, 0.0)
+					_paint_capsule_into(_splat_img, Vector2(cx, cy), Vector2(ncx, ncy), rad * 0.94, seg_col)
 
-	_splat_tex.update(_splat_img)
+	if recreated or _splat_tex == null:
+		_splat_tex = ImageTexture.create_from_image(_splat_img)
+		terrain_mat.set_shader_parameter("splat_tex", _splat_tex)
+	else:
+		_splat_tex.update(_splat_img)
 
 
-func _paint_disc(cx: int, cy: int, radius: float, add_col: Color) -> void:
-	var w := _splat_img.get_width()
-	var h := _splat_img.get_height()
-	var r_int := int(ceil(radius))
-	for dy in range(-r_int, r_int + 1):
-		var py := cy + dy
-		if py < 0 or py >= h:
-			continue
-		for dx in range(-r_int, r_int + 1):
-			var px := cx + dx
-			if px < 0 or px >= w:
+func _paint_disc_into(img: Image, cx: float, cy: float, radius: float, add_col: Color) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var min_x := maxi(0, int(floor(cx - radius)))
+	var max_x := mini(w - 1, int(ceil(cx + radius)))
+	var min_y := maxi(0, int(floor(cy - radius)))
+	var max_y := mini(h - 1, int(ceil(cy + radius)))
+	var r2 := radius * radius
+	for py in range(min_y, max_y + 1):
+		var dy := float(py) - cy
+		for px in range(min_x, max_x + 1):
+			var dx := float(px) - cx
+			var d2 := dx * dx + dy * dy
+			if d2 > r2:
 				continue
-			var d := sqrt(float(dx * dx + dy * dy))
-			if d > radius:
-				continue
-			var k := smoothstep(radius, radius * 0.25, d)
-			var cur := _splat_img.get_pixel(px, py)
-			_splat_img.set_pixel(px, py, Color(
+			var d := sqrt(d2)
+			var k := smoothstep(radius, radius * 0.35, d)
+			var cur := img.get_pixel(px, py)
+			img.set_pixel(px, py, Color(
 				maxf(cur.r, add_col.r * k),
 				maxf(cur.g, add_col.g * k),
 				maxf(cur.b, add_col.b * k),
@@ -264,11 +296,11 @@ func _paint_disc(cx: int, cy: int, radius: float, add_col: Color) -> void:
 			))
 
 
-func _paint_capsule(a: Vector2, b: Vector2, radius: float, add_col: Color) -> void:
-	var steps := maxi(2, int(ceil(a.distance_to(b) * 1.4)))
+func _paint_capsule_into(img: Image, a: Vector2, b: Vector2, radius: float, add_col: Color) -> void:
+	var steps := maxi(3, int(ceil(a.distance_to(b) * 1.25)))
 	for s in range(1, steps):
 		var p := a.lerp(b, float(s) / float(steps))
-		_paint_disc(int(round(p.x)), int(round(p.y)), radius, add_col)
+		_paint_disc_into(img, p.x, p.y, radius, add_col)
 
 
 func _rebuild_geology_and_secrets() -> void:

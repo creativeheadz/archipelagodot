@@ -107,26 +107,38 @@ void fragment() {
 	col = mix(col, mix(COL_SAND, COL_SALT_FLAT, 0.65 + detail_n * 0.25), clamp(dep.b * 0.85, 0.0, 0.85));
 
 	// Organic building yards & trodden earth (replaces grey paving plinth slabs!)
-	float yard_noise = (med_n - 0.5) * 0.22;
-	float yard_mask = smoothstep(0.18, 0.72, splat.b + yard_noise);
-	vec3 yard_col = mix(COL_LOAM, COL_DRY_PATH, 0.45 + med_n * 0.35);
-	col = mix(col, yard_col, yard_mask * 0.78);
+	float yard_noise = (med_n - 0.5) * 0.20;
+	float yard_mask = smoothstep(0.24, 0.78, splat.b + yard_noise);
+	vec3 yard_col = mix(COL_LOAM * 0.92, COL_DRY_PATH, 0.55 + med_n * 0.30);
+	col = mix(col, yard_col, yard_mask * 0.62);
 
-	// Organic worn Dirt Roads
-	float dirt_road_mask = smoothstep(0.22, 0.62, splat.r + (med_n - 0.5) * 0.18);
-	vec3 dirt_col = mix(COL_LOAM, COL_DRY_PATH, 0.55 + detail_n * 0.22);
-	col = mix(col, dirt_col, dirt_road_mask * 0.92);
+	// Crisp, warm trodden Dirt Roads (rich dark-loam border + compacted earthen crown + micro gravel;
+	// reads clearly on meadow grass, sunlit hills, yards, AND cream coastal sand!)
+	float dirt_n = splat.r + (med_n - 0.5) * 0.11;
+	float dirt_verge = smoothstep(0.16, 0.42, dirt_n);
+	float dirt_core = smoothstep(0.38, 0.72, dirt_n);
+	float pebble = smoothstep(0.70, 0.94, vnoise(v_world_pos.xz * 11.0));
+	float rut = smoothstep(0.30, 0.55, splat.r) * (1.0 - smoothstep(0.55, 0.80, splat.r));
+	vec3 dirt_verge_col = COL_LOAM * 0.64; // rich damp earth border stands out against beach sand & grass
+	vec3 dirt_center_col = mix(COL_LOAM * 0.82, COL_DRY_PATH * 0.94, 0.38 + detail_n * 0.36);
+	dirt_center_col = mix(dirt_center_col, COL_LOAM * 0.60, rut * 0.48);
+	dirt_center_col = mix(dirt_center_col, COL_FIELDSTONE * 0.95, pebble * 0.24);
+	vec3 dirt_col = mix(dirt_verge_col, dirt_center_col, dirt_core);
+	col = mix(col, dirt_col, dirt_verge * 0.96);
 
-	// Interlocking Cobbled Roads with procedural cobble pattern & curb edge
-	float cobble_mask = smoothstep(0.28, 0.64, splat.g + (detail_n - 0.5) * 0.08);
+	// Interlocking Cobbled Roads with procedural cobble pattern & dressed curb edge
+	float cobble_n = splat.g + (detail_n - 0.5) * 0.06;
+	float cobble_curb = smoothstep(0.20, 0.42, cobble_n);
+	float cobble_mask = smoothstep(0.36, 0.66, cobble_n);
 	vec2 cp = v_world_pos.xz * 4.5;
 	vec2 ci = floor(cp);
 	vec2 cf = fract(cp + vec2(mod(ci.y, 2.0) * 0.5, 0.0));
 	float stone_edge = smoothstep(0.06, 0.16, cf.x) * smoothstep(0.06, 0.16, 1.0 - cf.x)
 		* smoothstep(0.08, 0.18, cf.y) * smoothstep(0.08, 0.18, 1.0 - cf.y);
 	float stone_tone = 0.88 + 0.22 * hash21(ci);
-	vec3 cobble_col = mix(COL_LOAM * 0.78, COL_COBBLE * stone_tone, stone_edge);
-	col = mix(col, cobble_col, cobble_mask * 0.95);
+	vec3 cobble_col = mix(COL_LOAM * 0.68, COL_COBBLE * stone_tone, stone_edge);
+	col = mix(col, COL_FIELDSTONE * 0.72, cobble_curb * 0.92);
+	col = mix(col, cobble_col, cobble_mask * 0.96);
 
 	// Gentle painterly tonal modulation & micro roughness
 	col *= 0.94 + 0.12 * med_n;

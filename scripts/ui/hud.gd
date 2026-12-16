@@ -88,6 +88,8 @@ var _modal_panel: PanelContainer
 var _modal_title: Label
 var _modal_body: VBoxContainer
 var _active_modal: String = ""
+var _audio_now_playing_lbl: Label = null
+var _audio_status_lbl: Label = null
 
 var _ui_refresh_accum: float = 0.0
 
@@ -107,6 +109,8 @@ func setup(
 	_updater = updater
 	_char_builder = char_builder
 	_icons.building_icon_ready.connect(_on_building_icon_ready)
+	if _sound != null:
+		_sound.status_changed.connect(_on_sound_status_changed)
 	if _updater != null:
 		_updater.check_finished.connect(_on_update_check_finished)
 
@@ -406,6 +410,17 @@ func _highlight_speed(active_label: String) -> void:
 	for k in _speed_btns.keys():
 		var b: Button = _speed_btns[k]
 		b.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT if k == active_label else Palette.UI_PARCHMENT)
+
+
+func sync_speed(spd: float, is_paused: bool) -> void:
+	if is_paused:
+		_highlight_speed("||")
+	elif spd >= 3.5:
+		_highlight_speed("4×")
+	elif spd >= 1.8:
+		_highlight_speed("2×")
+	else:
+		_highlight_speed("1×")
 
 
 func sync_day_key(dk: int) -> void:
@@ -1774,33 +1789,271 @@ func _populate_saves_modal() -> void:
 
 # --- AUDIO & OLD FORGE RADIO MODAL ---
 
-func _populate_audio_modal() -> void:
-	var trk := Label.new()
-	trk.text = "Now Playing: %s" % _sound.get_track_label()
-	trk.add_theme_color_override("font_color", Palette.UI_INFO)
-	_modal_body.add_child(trk)
+func _on_sound_status_changed() -> void:
+	if _active_modal != "audio" or not _modal_panel.visible:
+		return
+	if _audio_now_playing_lbl != null and is_instance_valid(_audio_now_playing_lbl):
+		_audio_now_playing_lbl.text = "♪ Now Playing: %s" % _sound.get_track_label()
+	if _audio_status_lbl != null and is_instance_valid(_audio_status_lbl):
+		var st := _sound.get_radio_status()
+		_audio_status_lbl.text = "Status: %s" % st
+		if st.begins_with("Live"):
+			_audio_status_lbl.add_theme_color_override("font_color", Palette.UI_GOOD)
+		elif st.contains("451") or st.contains("failed") or st.contains("error") or st.contains("Invalid"):
+			_audio_status_lbl.add_theme_color_override("font_color", Palette.UI_WARN)
+		else:
+			_audio_status_lbl.add_theme_color_override("font_color", Palette.UI_INFO)
 
-	var nxt := Button.new()
-	nxt.text = "Next Period Track"
-	nxt.pressed.connect(func() -> void:
-		_sound.play_next_track(true)
-		trk.text = "Now Playing: %s" % _sound.get_track_label()
+
+func _populate_audio_modal() -> void:
+	_audio_now_playing_lbl = null
+	_audio_status_lbl = null
+
+	# Live Now Playing readout
+	var np_card := PanelContainer.new()
+	np_card.add_theme_stylebox_override("panel", _make_stylebox(Palette.UI_OAK_CARD, Palette.UI_BRASS, 1, 4, 7))
+	_modal_body.add_child(np_card)
+	var trk := Label.new()
+	trk.text = "♪ Now Playing: %s" % _sound.get_track_label()
+	trk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	trk.add_theme_font_override("font", _font_sans_bold)
+	trk.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	np_card.add_child(trk)
+	_audio_now_playing_lbl = trk
+
+	# Music & Radio Source Selector
+	var src_hdr := Label.new()
+	src_hdr.text = "Music & Radio Source"
+	src_hdr.add_theme_font_override("font", _font_sans_bold)
+	src_hdr.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	_modal_body.add_child(src_hdr)
+
+	var cur_src := _sound.get_music_source()
+	for src_id in [
+		SoundManager.SRC_BUILTIN,
+		SoundManager.SRC_OLD_FORGE_GLOBAL,
+		SoundManager.SRC_OLD_FORGE_UK,
+		SoundManager.SRC_CUSTOM_FOLDER,
+		SoundManager.SRC_CUSTOM_URL,
+	]:
+		var sb := Button.new()
+		var is_sel: bool = (cur_src == src_id)
+		sb.text = ("● " if is_sel else "○ ") + _sound.get_source_label(src_id)
+		sb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if is_sel:
+			sb.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		var sid: String = src_id
+		sb.pressed.connect(func() -> void:
+			_sound.play_click()
+			_settings.music_source = sid
+			_settings.music_enabled = true
+			_sound.set_channel_toggles(true, _sound.ambience_enabled, _sound.sfx_enabled)
+			_sound.set_music_source(sid)
+			_settings.save_settings()
+			_refresh_active_modal()
+		)
+		_modal_body.add_child(sb)
+
+	# Source-specific controls
+	match cur_src:
+		SoundManager.SRC_OLD_FORGE_GLOBAL, SoundManager.SRC_OLD_FORGE_UK:
+			var st_row := HBoxContainer.new()
+			_modal_body.add_child(st_row)
+			var st_lbl := Label.new()
+			st_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			st_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			st_row.add_child(st_lbl)
+			_audio_status_lbl = st_lbl
+
+			var rec_b := Button.new()
+			rec_b.text = "Reconnect"
+			rec_b.pressed.connect(func() -> void:
+				_sound.play_click()
+				_sound.reconnect_radio()
+				_on_sound_status_changed()
+			)
+			st_row.add_child(rec_b)
+
+			var info_l := Label.new()
+			info_l.text = "Streaming live from radio.oldforge.tech (public-domain classical, opera, 78s & UK classics)."
+			info_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			info_l.add_theme_font_size_override("font_size", 11)
+			info_l.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+			_modal_body.add_child(info_l)
+
+		SoundManager.SRC_CUSTOM_FOLDER:
+			var fl_lbl := Label.new()
+			fl_lbl.text = "Music Directory (.ogg, .mp3, .wav — supports ~):"
+			fl_lbl.add_theme_font_size_override("font_size", 12)
+			_modal_body.add_child(fl_lbl)
+
+			var frow := HBoxContainer.new()
+			_modal_body.add_child(frow)
+			var finp := LineEdit.new()
+			finp.placeholder_text = "~/Music/Medieval"
+			finp.text = _settings.custom_music_dir
+			finp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			frow.add_child(finp)
+			var fload := Button.new()
+			fload.text = "Load Folder"
+			fload.pressed.connect(func() -> void:
+				_sound.play_click()
+				_settings.custom_music_dir = finp.text.strip_edges()
+				_settings.save_settings()
+				var res := _sound.reload_custom_folder(_settings.custom_music_dir)
+				show_toast(str(res["message"]), "good" if bool(res["ok"]) else "warning")
+				_refresh_active_modal()
+			)
+			frow.add_child(fload)
+
+			var nav_row := HBoxContainer.new()
+			_modal_body.add_child(nav_row)
+			var prev_b := Button.new()
+			prev_b.text = "◀ Prev Track"
+			prev_b.pressed.connect(func() -> void:
+				_sound.play_prev_track()
+				_on_sound_status_changed()
+			)
+			nav_row.add_child(prev_b)
+			var next_b := Button.new()
+			next_b.text = "Next Track ▶"
+			next_b.pressed.connect(func() -> void:
+				_sound.play_next_track(true)
+				_on_sound_status_changed()
+			)
+			nav_row.add_child(next_b)
+			var cnt_l := Label.new()
+			cnt_l.text = "%d track(s) loaded" % _sound.custom_track_count()
+			cnt_l.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+			nav_row.add_child(cnt_l)
+
+		SoundManager.SRC_CUSTOM_URL:
+			var ul_lbl := Label.new()
+			ul_lbl.text = "Direct HTTP/HTTPS MP3 Stream URL:"
+			ul_lbl.add_theme_font_size_override("font_size", 12)
+			_modal_body.add_child(ul_lbl)
+
+			var urow := HBoxContainer.new()
+			_modal_body.add_child(urow)
+			var uinp := LineEdit.new()
+			uinp.placeholder_text = SoundManager.OLD_FORGE_GLOBAL_STREAM
+			uinp.text = _settings.custom_radio_url
+			uinp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			urow.add_child(uinp)
+			var uconn := Button.new()
+			uconn.text = "Connect"
+			uconn.pressed.connect(func() -> void:
+				_sound.play_click()
+				_settings.custom_radio_url = uinp.text.strip_edges()
+				_settings.music_enabled = true
+				_settings.save_settings()
+				_sound.custom_radio_url = _settings.custom_radio_url
+				_sound.set_channel_toggles(true, _sound.ambience_enabled, _sound.sfx_enabled)
+				_sound.reconnect_radio()
+				_on_sound_status_changed()
+			)
+			urow.add_child(uconn)
+
+			var st_lbl := Label.new()
+			st_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_modal_body.add_child(st_lbl)
+			_audio_status_lbl = st_lbl
+
+		_:
+			var nav_row := HBoxContainer.new()
+			_modal_body.add_child(nav_row)
+			var prev_b := Button.new()
+			prev_b.text = "◀ Prev Track"
+			prev_b.pressed.connect(func() -> void:
+				_sound.play_prev_track()
+				_on_sound_status_changed()
+			)
+			nav_row.add_child(prev_b)
+			var next_b := Button.new()
+			next_b.text = "Next Track ▶"
+			next_b.pressed.connect(func() -> void:
+				_sound.play_next_track(true)
+				_on_sound_status_changed()
+			)
+			nav_row.add_child(next_b)
+
+			var rflow := HFlowContainer.new()
+			_modal_body.add_child(rflow)
+			var tracks := _sound.get_radio_track_names()
+			for idx in range(tracks.size()):
+				var tb := Button.new()
+				tb.text = tracks[idx]
+				var ti := idx
+				tb.pressed.connect(func() -> void:
+					_sound.play_radio_track(ti)
+					_on_sound_status_changed()
+				)
+				rflow.add_child(tb)
+
+	_modal_body.add_child(HSeparator.new())
+
+	# Independent Soundscape Channels
+	var ch_hdr := Label.new()
+	ch_hdr.text = "Independent Soundscape Channels"
+	ch_hdr.add_theme_font_override("font", _font_sans_bold)
+	ch_hdr.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	_modal_body.add_child(ch_hdr)
+
+	var mute_cb := CheckButton.new()
+	mute_cb.text = "Mute All Audio"
+	mute_cb.button_pressed = _sound.muted
+	mute_cb.toggled.connect(func(on: bool) -> void:
+		_sound.set_volumes(_sound.music_volume, _sound.ambience_volume, _sound.sfx_volume, on)
+		_settings.muted = on
+		_settings.save_settings()
+		_on_sound_status_changed()
 	)
-	_modal_body.add_child(nxt)
+	_modal_body.add_child(mute_cb)
 
 	for s_cfg in [
-		["Music Volume", _sound.music_volume, "music"],
-		["Coastal Surf Ambience", _sound.ambience_volume, "ambience"],
-		["Timber & Brass SFX", _sound.sfx_volume, "sfx"],
+		["Music & Radio", _sound.music_enabled, _sound.music_volume, "music"],
+		["Coastal Ocean Waves", _sound.ambience_enabled, _sound.ambience_volume, "ambience"],
+		["Timber & Brass SFX", _sound.sfx_enabled, _sound.sfx_volume, "sfx"],
 	]:
-		var lbl := Label.new()
-		lbl.text = s_cfg[0]
-		_modal_body.add_child(lbl)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		_modal_body.add_child(row)
+
+		var cb := CheckBox.new()
+		cb.text = str(s_cfg[0])
+		cb.button_pressed = bool(s_cfg[1])
+		cb.custom_minimum_size = Vector2(180, 0)
+		row.add_child(cb)
+
 		var sl := HSlider.new()
 		sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.02
-		sl.value = float(s_cfg[1])
-		var kind: String = s_cfg[2]
+		sl.value = float(s_cfg[2])
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.editable = bool(s_cfg[1])
+		row.add_child(sl)
+
+		var pct_l := Label.new()
+		pct_l.text = "%d%%" % int(round(float(s_cfg[2]) * 100.0))
+		pct_l.custom_minimum_size = Vector2(40, 0)
+		pct_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pct_l.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+		row.add_child(pct_l)
+
+		var kind: String = str(s_cfg[3])
+		cb.toggled.connect(func(on: bool) -> void:
+			sl.editable = on
+			if kind == "music":
+				_settings.music_enabled = on
+			elif kind == "ambience":
+				_settings.ambience_enabled = on
+			else:
+				_settings.sfx_enabled = on
+			_sound.set_channel_toggles(_settings.music_enabled, _settings.ambience_enabled, _settings.sfx_enabled)
+			_settings.save_settings()
+			_on_sound_status_changed()
+		)
 		sl.value_changed.connect(func(v: float) -> void:
+			pct_l.text = "%d%%" % int(round(v * 100.0))
 			if kind == "music":
 				_sound.set_volumes(v, _sound.ambience_volume, _sound.sfx_volume, _sound.muted)
 				_settings.music_volume = v
@@ -1812,38 +2065,8 @@ func _populate_audio_modal() -> void:
 				_settings.sfx_volume = v
 			_settings.save_settings()
 		)
-		_modal_body.add_child(sl)
 
-	var mute_cb := CheckButton.new()
-	mute_cb.text = "Mute All Audio"
-	mute_cb.button_pressed = _sound.muted
-	mute_cb.toggled.connect(func(on: bool) -> void:
-		_sound.set_volumes(_sound.music_volume, _sound.ambience_volume, _sound.sfx_volume, on)
-		_settings.muted = on
-		_settings.save_settings()
-	)
-	_modal_body.add_child(mute_cb)
-
-	var sep := HSeparator.new()
-	_modal_body.add_child(sep)
-	var rh := Label.new()
-	rh.text = "Old Forge Radio — Period Playlist"
-	rh.add_theme_font_override("font", _font_sans_bold)
-	rh.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
-	_modal_body.add_child(rh)
-
-	var rflow := HFlowContainer.new()
-	_modal_body.add_child(rflow)
-	var tracks := _sound.get_radio_track_names()
-	for idx in range(tracks.size()):
-		var tb := Button.new()
-		tb.text = tracks[idx]
-		var ti := idx
-		tb.pressed.connect(func() -> void:
-			_sound.play_radio_track(ti)
-			trk.text = "Now Playing: %s" % _sound.get_track_label()
-		)
-		rflow.add_child(tb)
+	_on_sound_status_changed()
 
 
 # --- UPDATES & WHAT'S NEW MODAL ---

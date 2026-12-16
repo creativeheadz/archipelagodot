@@ -52,6 +52,8 @@ var _ghost_valid_mat: StandardMaterial3D
 var _ghost_bad_mat: StandardMaterial3D
 var _road_preview_nodes: Array[MeshInstance3D] = []
 var _splat_dirty: bool = false
+var _nature_dirty: bool = false
+var _space_panned: bool = false
 var _explored_accum: float = 0.0
 var _autosave_accum: float = 0.0
 
@@ -147,8 +149,9 @@ func _ready() -> void:
 	add_child(sound_mgr)
 	if _showcase_dir.is_empty():
 		sound_mgr.setup()
-		sound_mgr.set_volumes(settings.music_volume, settings.ambience_volume, settings.sfx_volume, settings.muted)
+		sound_mgr.apply_settings(settings)
 	else:
+		sound_mgr.offline_mode = true
 		sound_mgr.muted = true
 		sound_mgr.setup()
 
@@ -283,7 +286,7 @@ func _rebuild_all_entities() -> void:
 	atmosphere.apply_day_key(sim.day_key)
 
 
-func _spawn_building_visual(b: Dictionary) -> void:
+func _spawn_building_visual(b: Dictionary, animate_pop: bool = false) -> void:
 	var bid := int(b["id"])
 	if _building_nodes.has(bid) and is_instance_valid(_building_nodes[bid]):
 		_building_nodes[bid].queue_free()
@@ -293,6 +296,9 @@ func _spawn_building_visual(b: Dictionary) -> void:
 	var wy := sim.map.sample_height(c.x, c.y)
 	node.position = Vector3(c.x, maxf(0.14, wy) - 0.04, c.y)
 	node.rotation.y = float(b["yaw"])
+	node.set_meta("pop_t", 0.0 if animate_pop else 1.0)
+	if animate_pop:
+		node.scale = Vector3(1.04, 0.85, 1.04)
 	buildings_root.add_child(node)
 	_building_nodes[bid] = node
 
@@ -339,6 +345,10 @@ func _process(delta: float) -> void:
 		_splat_dirty = false
 		terrain_view.refresh_splat_texture()
 
+	if _nature_dirty:
+		_nature_dirty = false
+		nature_view.rebuild(sim.map)
+
 	_explored_accum += delta
 	if _explored_accum >= 1.5:
 		_explored_accum = 0.0
@@ -369,12 +379,15 @@ func _animate_buildings(dt: float) -> void:
 		var node: Node3D = _building_nodes[bid]
 		if not is_instance_valid(node):
 			continue
-		var prog := float(b.get("build_progress", 1.0))
-		if prog < 1.0:
-			var ease_p := 1.0 - pow(1.0 - prog, 2.0)
-			node.scale = Vector3(1.0, maxf(0.08, ease_p), 1.0)
+		var pop_t := float(node.get_meta("pop_t", 1.0))
+		if pop_t < 1.0:
+			pop_t = minf(1.0, pop_t + dt * 4.5)
+			node.set_meta("pop_t", pop_t)
+			var ease_p := 1.0 - pow(1.0 - pop_t, 3.0)
+			node.scale = Vector3(lerpf(1.04, 1.0, ease_p), lerpf(0.85, 1.0, ease_p), lerpf(1.04, 1.0, ease_p))
 		else:
 			node.scale = Vector3.ONE
+		var prog := float(b.get("build_progress", 1.0))
 
 		building_builder.update_building_status_fx(node, b, dt, sim.wind_dir, sim.sim_time)
 
@@ -498,49 +511,94 @@ func _update_rally_flag() -> void:
 # INPUT & WORLD INTERACTION (Place, Drag Roads, Box Select, Double-Click, Context Orders)
 # ---------------------------------------------------------------------------
 
+func _input(event: InputEvent) -> void:
+	# Track Space+Drag camera panning so releasing Space after panning does not accidentally pause!
+	if event is InputEventMouseMotion:
+		if Input.is_key_pressed(KEY_SPACE) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_space_panned = true
+	# Always finish an active road drag on LMB release even if cursor drifted onto HUD
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			if _road_drag_start.x >= 0 and not _active_build_id.is_empty():
+				_commit_road_drag()
+				get_viewport().set_input_as_handled()
+				return
+
+
+func _commit_road_drag() -> void:
+	var placed_any := false
+	var last_err := ""
+	for rt in _road_drag_tiles:
+		var chk := sim.can_place_building(_active_build_id, rt.x, rt.y, false)
+		if chk == "ok":
+			var res := sim.place_building(_active_build_id, rt.x, rt.y)
+			if not res.is_empty():
+				placed_any = true
+		elif chk != "Road already laid":
+			last_err = chk
+	if placed_any:
+		sound_mgr.play_place()
+	elif not last_err.is_empty():
+		hud.show_toast(last_err, "warning")
+	_road_drag_start = Vector2i(-1, -1)
+	_road_drag_tiles.clear()
+	_clear_road_preview()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	var mouse_pos := get_viewport().get_mouse_position()
 	var over_ui := hud.is_pointer_over_ui(mouse_pos)
 	cam_rig.handle_input(event, over_ui)
 
-	if event is InputEventKey and event.pressed and not event.echo and not hud.has_text_focus():
+	if event is InputEventKey and not event.echo and not hud.has_text_focus():
 		var ke := event as InputEventKey
 		var k := ke.keycode
-		if ke.ctrl_pressed:
-			if k == KEY_EQUAL or k == KEY_KP_ADD:
-				var cur := settings.compute_effective_ui_scale(get_window().size)
-				_on_ui_scale_changed(clampf(snappedf(cur + 0.125, 0.125), 1.0, 2.0))
-				return
-			elif k == KEY_MINUS or k == KEY_KP_SUBTRACT:
-				var cur := settings.compute_effective_ui_scale(get_window().size)
-				_on_ui_scale_changed(clampf(snappedf(cur - 0.125, 0.125), 1.0, 2.0))
-				return
-			elif k == KEY_0 or k == KEY_KP_0:
-				_on_ui_scale_changed(0.0)
-				return
-
-		if k == KEY_ESCAPE:
-			if _rally_pick_bid >= 0 or not _active_build_id.is_empty() or _demolish_mode:
-				_rally_pick_bid = -1
-				hud.set_active_build("")
-				hud.set_demolish_mode(false)
+		if k == KEY_SPACE:
+			if ke.pressed:
+				_space_panned = false
 			else:
-				hud.toggle_modal("menu")
-		elif k == KEY_X:
-			hud.set_demolish_mode(not _demolish_mode)
-		elif k == KEY_V:
-			_on_camera_option_changed("fov", not cam_rig.model_village_fov)
-			hud.show_toast("Camera FOV: %s" % ("28° Model-Village" if cam_rig.model_village_fov else "45° Classic"), "info")
-		elif k == KEY_SPACE:
-			if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-				sim.paused = not sim.paused
+				if not _space_panned:
+					sim.paused = not sim.paused
+					hud.sync_speed(sim.speed_mult, sim.paused)
+				_space_panned = false
+			return
+		if ke.pressed:
+			if ke.ctrl_pressed:
+				if k == KEY_EQUAL or k == KEY_KP_ADD:
+					var cur := settings.compute_effective_ui_scale(get_window().size)
+					_on_ui_scale_changed(clampf(snappedf(cur + 0.125, 0.125), 1.0, 2.0))
+					return
+				elif k == KEY_MINUS or k == KEY_KP_SUBTRACT:
+					var cur := settings.compute_effective_ui_scale(get_window().size)
+					_on_ui_scale_changed(clampf(snappedf(cur - 0.125, 0.125), 1.0, 2.0))
+					return
+				elif k == KEY_0 or k == KEY_KP_0:
+					_on_ui_scale_changed(0.0)
+					return
+
+			if k == KEY_ESCAPE:
+				if _rally_pick_bid >= 0 or not _active_build_id.is_empty() or _demolish_mode:
+					_rally_pick_bid = -1
+					_road_drag_start = Vector2i(-1, -1)
+					_road_drag_tiles.clear()
+					_clear_road_preview()
+					hud.set_active_build("")
+					hud.set_demolish_mode(false)
+				else:
+					hud.toggle_modal("menu")
+			elif k == KEY_X:
+				hud.set_demolish_mode(not _demolish_mode)
+			elif k == KEY_V:
+				_on_camera_option_changed("fov", not cam_rig.model_village_fov)
+				hud.show_toast("Camera FOV: %s" % ("28° Model-Village" if cam_rig.model_village_fov else "45° Classic"), "info")
 
 	if over_ui and not _box_dragging and _road_drag_start.x < 0:
 		return
 
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		var hit := cam_rig.screen_to_ground(mouse_pos)
+		var hit := cam_rig.screen_to_ground(mouse_pos, sim.map)
 		var tile := Vector2i(int(floor(hit.x)), int(floor(hit.z)))
 
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not Input.is_key_pressed(KEY_ALT):
@@ -549,6 +607,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				if rres != "ok": hud.show_toast(rres, "warning")
 				_rally_pick_bid = -1
 				sound_mgr.play_click()
+				return
+			if _road_drag_start.x >= 0:
+				_road_drag_start = Vector2i(-1, -1)
+				_road_drag_tiles.clear()
+				_clear_road_preview()
 				return
 			if not _active_build_id.is_empty() or _demolish_mode:
 				hud.set_active_build("")
@@ -566,6 +629,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
+				if Input.is_key_pressed(KEY_SPACE):
+					_space_panned = true
+					return
 				if _rally_pick_bid >= 0:
 					var rres := sim.set_building_rally_point(_rally_pick_bid, Vector2(hit.x, hit.z))
 					if rres != "ok": hud.show_toast(rres, "warning")
@@ -588,24 +654,14 @@ func _unhandled_input(event: InputEvent) -> void:
 							if not Input.is_key_pressed(KEY_SHIFT):
 								hud.set_active_build("")
 					return
-				# Start potential drag-box select (unless Space-panning!)
-				if not Input.is_key_pressed(KEY_SPACE):
-					_box_drag_start = mouse_pos
-					_box_dragging = true
-					hud.set_selection_box(false)
+				# Start potential drag-box select
+				_box_drag_start = mouse_pos
+				_box_dragging = true
+				hud.set_selection_box(false)
 			else:
-				# Finish road drag run
+				# Finish road drag run (fallback if not caught by _input)
 				if _road_drag_start.x >= 0 and not _active_build_id.is_empty():
-					var placed_any := false
-					for rt in _road_drag_tiles:
-						var res := sim.place_building(_active_build_id, rt.x, rt.y)
-						if not res.is_empty():
-							placed_any = true
-					if placed_any:
-						sound_mgr.play_place()
-					_road_drag_start = Vector2i(-1, -1)
-					_road_drag_tiles.clear()
-					_clear_road_preview()
+					_commit_road_drag()
 					return
 
 				# Finish box select or single/double click select
@@ -621,7 +677,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	elif event is InputEventMouseMotion:
 		if _road_drag_start.x >= 0:
-			var hit := cam_rig.screen_to_ground(mouse_pos)
+			var hit := cam_rig.screen_to_ground(mouse_pos, sim.map)
 			_update_road_drag_path(Vector2i(int(floor(hit.x)), int(floor(hit.z))))
 		elif _box_dragging:
 			var rect := Rect2(_box_drag_start, mouse_pos - _box_drag_start).abs()
@@ -854,7 +910,7 @@ func _update_placement_ghost() -> void:
 		_ghost_node = mi
 		preview_root.add_child(_ghost_node)
 
-	var hit := cam_rig.screen_to_ground(mouse_pos)
+	var hit := cam_rig.screen_to_ground(mouse_pos, sim.map)
 	var tx := int(floor(hit.x))
 	var ty := int(floor(hit.z))
 	var fp_w: int = int(def.get("fp_w", 2))
@@ -873,11 +929,11 @@ func _update_placement_ghost() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_building_placed(b: Dictionary) -> void:
-	_spawn_building_visual(b)
+	_spawn_building_visual(b, true)
 	_splat_dirty = true
 	if b["def_id"] == "sheep_farm":
 		wildlife.spawn_sheep_for_farm(b, sim.map)
-	nature_view.rebuild(sim.map)
+	_nature_dirty = true
 
 
 func _on_building_removed(bid: int) -> void:
@@ -891,7 +947,7 @@ func _on_building_removed(bid: int) -> void:
 
 
 func _on_building_upgraded(b: Dictionary) -> void:
-	_spawn_building_visual(b)
+	_spawn_building_visual(b, true)
 	sound_mgr.play_chime()
 
 
@@ -906,7 +962,7 @@ func _on_building_destroyed(pos: Vector2, fp_w: int, fp_h: int, _def_id: String,
 
 func _on_road_changed(_tile: Vector2i, _paved: bool) -> void:
 	_splat_dirty = true
-	nature_view.rebuild(sim.map)
+	_nature_dirty = true
 
 
 func _on_terrain_changed() -> void:
@@ -1024,6 +1080,7 @@ func _on_new_world_requested(seed_val: int, preset: int, living_demo: bool) -> v
 	hud.rebuild_palette_tab("infra")
 	hud.rebuild_minimap()
 	hud.refresh_top_bar()
+	hud.sync_speed(sim.speed_mult, sim.paused)
 
 
 func _on_save_requested(slot_name: String) -> void:
@@ -1043,6 +1100,7 @@ func _on_load_requested(slot_name: String) -> void:
 			cam_rig.load_pose(loaded["camera"])
 		hud.rebuild_minimap()
 		hud.refresh_top_bar()
+		hud.sync_speed(sim.speed_mult, sim.paused)
 		hud.show_toast("Loaded ledger '%s'." % str(loaded.get("save_name", slot_name)), "good")
 
 

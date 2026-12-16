@@ -856,7 +856,7 @@ func _set_road_free(tx: int, ty: int, paved: bool) -> void:
 	map.has_road[i] = 1
 	if paved:
 		map.road_paved[i] = 1
-	map.wear[i] = maxf(map.wear[i], 0.9)
+	map.wear[i] = maxf(map.wear[i], 0.25)
 
 
 func _connect_building_to_nearest_road(b: Dictionary) -> void:
@@ -1031,7 +1031,7 @@ func _place_building_internal(
 		map.has_road[i] = 1
 		if bool(def.get("paved", false)):
 			map.road_paved[i] = 1
-		map.wear[i] = 1.0
+		map.wear[i] = maxf(map.wear[i], 0.25)
 		road_changed.emit(Vector2i(tx, ty), map.road_paved[i] == 1)
 		return { "road": true, "tile": Vector2i(tx, ty), "paved": map.road_paved[i] == 1 }
 
@@ -1077,7 +1077,7 @@ func _place_building_internal(
 		"owner_culture_id": owner_cid,
 		"faction_color": fcol,
 		"paused": false,
-		"build_progress": 1.0 if free else 0.0,
+		"build_progress": 1.0,
 		"prod_timer": 0.0,
 		"behavior_cooldown": 0.0,
 		"output_buffer": {},
@@ -2029,7 +2029,7 @@ func _tick_economy_and_housing(dt: float) -> void:
 					_pay_dict(tdef.get("upgrade_cost", {}))
 					b["tier_id"] = next_tid
 					b["upgrade_timer"] = 0.0
-					b["build_progress"] = 0.35
+					b["build_progress"] = 1.0
 					building_upgraded.emit(b)
 					post_notice("A house has risen to %s!" % registry.get_tier_display_name(next_tid), "good")
 			else:
