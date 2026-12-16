@@ -18,7 +18,7 @@ var _deposit_tex: ImageTexture
 var _depth_img: Image
 var _depth_tex: ImageTexture
 
-const SPLAT_SCALE := 4 # 4x4 texels per tile for soft organic curves & yards
+var _splat_scale: int = 4 # 4x4 texels/tile on Standard/Large, 2x2 on Huge/Grand/Continental
 var _map: WorldMap
 var _mat_lib: MaterialLibrary
 
@@ -65,7 +65,8 @@ func update_wind(wind_dir: Vector2, knots: float) -> void:
 
 
 func _build_terrain_mesh() -> void:
-	var sub := 2 # 2 subdivisions per tile = smooth curved coastlines & mountain ridges
+	# Adapt subdivision for large maps (Grand 256x192 & Continental 320x240) so mesh stays fast & sleek
+	var sub := 2 if _map.width <= 144 else 1
 	var vx_count := _map.width * sub + 1
 	var vz_count := _map.height * sub + 1
 	var step := 1.0 / float(sub)
@@ -143,13 +144,15 @@ func _build_ocean_mesh() -> void:
 
 
 func _build_depth_texture() -> void:
-	var w := _map.width * 2
-	var h := _map.height * 2
+	var scale := 2 if _map.width <= 144 else 1
+	var inv_s := 1.0 / float(scale)
+	var w := _map.width * scale
+	var h := _map.height * scale
 	_depth_img = Image.create(w, h, false, Image.FORMAT_RF)
 	for py in range(h):
-		var wz := (float(py) + 0.5) * 0.5
+		var wz := (float(py) + 0.5) * inv_s
 		for px in range(w):
-			var wx := (float(px) + 0.5) * 0.5
+			var wx := (float(px) + 0.5) * inv_s
 			var elev := _map.sample_height(wx, wz)
 			var enc := clampf((elev + 2.6) / 6.6, 0.0, 1.0)
 			_depth_img.set_pixel(px, py, Color(enc, 0.0, 0.0, 1.0))
@@ -189,8 +192,11 @@ func refresh_explored_texture() -> void:
 
 func refresh_splat_texture() -> void:
 	## Paints organic soft-edged roads, connected curves, trodden yards, and forest floor!
-	var w := _map.width * SPLAT_SCALE
-	var h := _map.height * SPLAT_SCALE
+	_splat_scale = 4 if _map.width <= 144 else 2
+	var sc := _splat_scale
+	var rad_mult := float(sc) / 4.0
+	var w := _map.width * sc
+	var h := _map.height * sc
 	if _splat_img == null or _splat_img.get_width() != w or _splat_img.get_height() != h:
 		_splat_img = Image.create(w, h, false, Image.FORMAT_RGBA8)
 		_splat_tex = ImageTexture.create_from_image(_splat_img)
@@ -202,13 +208,13 @@ func refresh_splat_texture() -> void:
 	for ty in range(_map.height):
 		for tx in range(_map.width):
 			var i := _map.idx(tx, ty)
-			var cx := tx * SPLAT_SCALE + SPLAT_SCALE / 2
-			var cy := ty * SPLAT_SCALE + SPLAT_SCALE / 2
+			var cx := tx * sc + sc / 2
+			var cy := ty * sc + sc / 2
 			if _map.terrain[i] == WorldMap.Terrain.FOREST:
-				_paint_disc(cx, cy, 4.2, Color(0, 0, 0, 0.85))
+				_paint_disc(cx, cy, 4.2 * rad_mult, Color(0, 0, 0, 0.85))
 			var wr := _map.wear[i]
 			if wr > 0.05:
-				_paint_disc(cx, cy, 4.6, Color(0, 0, wr * 0.92, 0))
+				_paint_disc(cx, cy, 4.6 * rad_mult, Color(0, 0, wr * 0.92, 0))
 
 	# Second pass: smooth organic roads (connect tile centers to adjacent road tiles so paths flow naturally!)
 	for ty in range(_map.height):
@@ -217,18 +223,17 @@ func refresh_splat_texture() -> void:
 			if _map.has_road[i] == 0:
 				continue
 			var paved := _map.road_paved[i] == 1
-			var cx := tx * SPLAT_SCALE + SPLAT_SCALE / 2
-			var cy := ty * SPLAT_SCALE + SPLAT_SCALE / 2
+			var cx := tx * sc + sc / 2
+			var cy := ty * sc + sc / 2
 			var col := Color(0.0, 1.0, 0.4, 0.0) if paved else Color(1.0, 0.0, 0.5, 0.0)
-			var rad := 2.4 if paved else 2.2
+			var rad := (2.4 if paved else 2.2) * rad_mult
 			_paint_disc(cx, cy, rad, col)
-			# Paint smooth bridges to connected cardinal & diagonal road neighbors
 			for nb in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 1)]:
 				var nx: int = tx + nb.x
 				var ny: int = ty + nb.y
 				if _map.in_bounds(nx, ny) and _map.has_road[_map.idx(nx, ny)] == 1:
-					var ncx := nx * SPLAT_SCALE + SPLAT_SCALE / 2
-					var ncy := ny * SPLAT_SCALE + SPLAT_SCALE / 2
+					var ncx := nx * sc + sc / 2
+					var ncy := ny * sc + sc / 2
 					_paint_capsule(Vector2(cx, cy), Vector2(ncx, ncy), rad * 0.92, col)
 
 	_splat_tex.update(_splat_img)

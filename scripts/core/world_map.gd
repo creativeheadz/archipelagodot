@@ -1,10 +1,9 @@
 class_name WorldMap
 extends RefCounted
 ## Deterministic sculpted island archipelago generator.
-## Follows Design Bible Section 11 & 12:
-## - Organic varied island shapes (crescent bay, ridge spine, gentle hills, wide sandy coves)
-## - Mountains are smooth sculpted geological ridges, NEVER cone props
-## - Continuous heightfield for smooth terrain mesh + sub-tile ground sampling
+## Supports all 5 Archipelago map sizes (Standard 72x56 up to Continental 320x240 · 30 Islands)
+## with organic crescent bays, geological ridges, deposits, offshore fish shoals, secrets,
+## and fast bounding-box heightfield synthesis.
 
 enum Terrain {
 	DEEP_WATER,
@@ -19,22 +18,45 @@ enum Terrain {
 }
 
 enum MapPreset {
-	STANDARD, # 72x56 · 3 Islands
-	LARGE,    # 112x84 · 6 Islands
-	HUGE,     # 144x108 · 10 Islands
+	STANDARD,     # 72x56 · 3 Islands
+	LARGE,        # 128x96 · 8 Islands
+	HUGE,         # 192x144 · 14 Islands
+	GRAND,        # 256x192 · 22 Islands
+	CONTINENTAL,  # 320x240 · 30 Islands
 }
 
 const PRESET_DIMS := {
 	MapPreset.STANDARD: Vector2i(72, 56),
-	MapPreset.LARGE: Vector2i(112, 84),
-	MapPreset.HUGE: Vector2i(144, 108),
+	MapPreset.LARGE: Vector2i(128, 96),
+	MapPreset.HUGE: Vector2i(192, 144),
+	MapPreset.GRAND: Vector2i(256, 192),
+	MapPreset.CONTINENTAL: Vector2i(320, 240),
+}
+
+const PRESET_ISLAND_COUNTS := {
+	MapPreset.STANDARD: 3,
+	MapPreset.LARGE: 8,
+	MapPreset.HUGE: 14,
+	MapPreset.GRAND: 22,
+	MapPreset.CONTINENTAL: 30,
 }
 
 const PRESET_LABELS := {
 	MapPreset.STANDARD: "Standard (72×56 · 3 Islands)",
-	MapPreset.LARGE: "Large (112×84 · 6 Islands)",
-	MapPreset.HUGE: "Huge (144×108 · 10 Islands)",
+	MapPreset.LARGE: "Large (128×96 · 8 Islands)",
+	MapPreset.HUGE: "Huge (192×144 · 14 Islands)",
+	MapPreset.GRAND: "Grand (256×192 · 22 Islands)",
+	MapPreset.CONTINENTAL: "Continental (320×240 · 30 Islands)",
 }
+
+const ISLAND_NAMES := [
+	"Alderhaven", "Brineholm", "Galewatch", "Oakhaven", "Saltholm",
+	"Cairnreach", "Larkspur Cay", "Windward Holm", "Kestrel Rock", "Amber Shoal",
+	"Thornwick", "Stormhaven", "Bramble Reef", "Wren Island", "Ashen Point",
+	"Mirehaven", "Harrow Cay", "Firthholm", "Tidebreak", "Mossfall",
+	"Cormorant Isle", "Bellows Crag", "Driftwood Sound", "Cinder Bay", "Rye Holm",
+	"Lantern Spit", "Gullreach", "Hawthorn Isle", "Duskwater", "Northspire",
+]
 
 var width: int = 72
 var height: int = 56
@@ -53,10 +75,11 @@ var explored: PackedByteArray          # 0 or 1
 var has_fish_shoal: PackedByteArray    # 0 or 1
 var tree_species: PackedByteArray      # 0 = oak/broadleaf, 1 = birch, 2 = pine
 var tree_felled: PackedByteArray       # 0 = standing, 1 = stump
+var tree_regrow_timers: Dictionary = {} # tile_idx -> seconds remaining
 
 var starter_hub_tile: Vector2i = Vector2i(24, 28)
 var starter_ship_tile: Vector2i = Vector2i(18, 28)
-var islands: Array[Dictionary] = []    # { id, center, radius, name }
+var islands: Array[Dictionary] = []    # { id, center, rx, ry, rot, name, ridge_center, ... }
 var secrets: Array[Dictionary] = []    # { id, kind, tile, name, claimed, gold_reward }
 
 var _rng := RandomNumberGenerator.new()
@@ -127,6 +150,7 @@ func generate(new_seed: int = 1503, new_preset: int = MapPreset.STANDARD) -> voi
 	tree_species.resize(count)
 	tree_felled = PackedByteArray()
 	tree_felled.resize(count)
+	tree_regrow_timers.clear()
 
 	_rng.seed = map_seed
 	islands.clear()
@@ -150,67 +174,83 @@ func generate(new_seed: int = 1503, new_preset: int = MapPreset.STANDARD) -> voi
 	noise_forest.frequency = 0.14
 	noise_forest.fractal_octaves = 2
 
-	# Place island specs: Island 1 is always a rich crescent-bay main island on the west-center
 	var island_specs := _create_island_specs()
 	islands = island_specs
 
-	# Compute smooth continuous heightfield
+	# Precompute cos/sin and bounding boxes for ultra-fast Continental (320x240) synthesis
+	var spec_data: Array[Dictionary] = []
+	for spec in island_specs:
+		var c: Vector2 = spec["center"]
+		var rx: float = spec["rx"]
+		var ry: float = spec["ry"]
+		var rot: float = spec["rot"]
+		var max_r: float = maxf(rx, ry) * 2.1 + 8.0
+		spec_data.append({
+			"id": int(spec["id"]),
+			"cx": c.x, "cy": c.y,
+			"inv_rx": 1.0 / rx, "inv_ry": 1.0 / ry,
+			"rx": rx, "ry": ry,
+			"cos_r": cos(rot), "sin_r": sin(rot),
+			"min_x": c.x - max_r, "max_x": c.x + max_r,
+			"min_y": c.y - max_r, "max_y": c.y + max_r,
+			"ridge_c": spec["ridge_center"],
+			"inv_rr": 1.0 / maxf(0.1, float(spec["ridge_radius"])),
+			"ridge_h": float(spec["ridge_height"]),
+		})
+
 	for y in range(height):
+		var fy := float(y)
 		for x in range(width):
-			var i := idx(x, y)
-			var best_h := -2.6
+			var fx := float(x)
+			var i := y * width + x
+			var best_h := -2.5
 			var best_id := 0
-			var best_ridge := 0.0
 
-			for spec in island_specs:
-				var c: Vector2 = spec["center"]
-				var rx: float = spec["rx"]
-				var ry: float = spec["ry"]
-				var rot: float = spec["rot"]
-				var dx := float(x) - c.x
-				var dy := float(y) - c.y
-				var lx := dx * cos(rot) - dy * sin(rot)
-				var ly := dx * sin(rot) + dy * cos(rot)
-				var dist := sqrt((lx / rx) * (lx / rx) + (ly / ry) * (ly / ry))
+			for sd in spec_data:
+				if fx < float(sd["min_x"]) or fx > float(sd["max_x"]) or fy < float(sd["min_y"]) or fy > float(sd["max_y"]):
+					continue
+				var dx := fx - float(sd["cx"])
+				var dy := fy - float(sd["cy"])
+				var cr: float = sd["cos_r"]
+				var sr: float = sd["sin_r"]
+				var lx := (dx * cr - dy * sr) * float(sd["inv_rx"])
+				var ly := (dx * sr + dy * cr) * float(sd["inv_ry"])
+				var dist := sqrt(lx * lx + ly * ly)
+				if dist > 2.05:
+					continue
 
-				# Organic coastline deformation + gentle crescent bay carved on the western shore of island 1
-				var n := noise_shape.get_noise_2d(float(x), float(y)) * 0.28
+				var n := noise_shape.get_noise_2d(fx, fy) * 0.28
 				var bay_carve := 0.0
-				if spec["id"] == 1:
-					var bay_pos := Vector2(c.x - rx * 0.72, c.y + ry * 0.12)
-					var bd := Vector2(x, y).distance_to(bay_pos) / (rx * 0.42)
+				if int(sd["id"]) == 1:
+					var bay_x := float(sd["cx"]) - float(sd["rx"]) * 0.72
+					var bay_y := float(sd["cy"]) + float(sd["ry"]) * 0.12
+					var bdx := fx - bay_x
+					var bdy := fy - bay_y
+					var bd := sqrt(bdx * bdx + bdy * bdy) / (float(sd["rx"]) * 0.42)
 					if bd < 1.0:
 						bay_carve = (1.0 - bd * bd) * 0.48
 				var eff := dist + n + bay_carve
 
-				# Height curve: seabed (-2.4) -> smooth shallow shelf -> beach -> rolling meadow -> ridge hill
 				var h: float
 				if eff < 1.0:
 					var t := clampf(1.0 - eff, 0.0, 1.0)
-					# Smooth meadow plateau around 0.55..1.15 so town streets feel naturally terraced,
-					# with a distinct geological ridge shoulder on the far/north side of the island
 					h = 0.08 + pow(t, 0.72) * 1.15
-					var ridge_center: Vector2 = spec["ridge_center"]
-					var ridge_r: float = spec["ridge_radius"]
-					var rd := Vector2(x, y).distance_to(ridge_center) / ridge_r
+					var rc: Vector2 = sd["ridge_c"]
+					var rd := Vector2(fx, fy).distance_to(rc) * float(sd["inv_rr"])
 					if rd < 1.0:
 						var rt := cos(rd * PI * 0.5)
-						var rn := 0.78 + 0.22 * noise_ridge.get_noise_2d(float(x) * 1.4, float(y) * 1.4)
-						var r_boost := pow(rt, 1.55) * float(spec["ridge_height"]) * rn
-						h += r_boost
-						best_ridge = maxf(best_ridge, r_boost)
+						var rn := 0.78 + 0.22 * noise_ridge.get_noise_2d(fx * 1.4, fy * 1.4)
+						h += pow(rt, 1.55) * float(sd["ridge_h"]) * rn
 				else:
-					var sea_d := eff - 1.0
-					h = -clampf(sea_d * 3.1, 0.02, 2.5)
+					h = -clampf((eff - 1.0) * 3.1, 0.02, 2.5)
 
 				if h > best_h:
 					best_h = h
-					best_id = spec["id"] if h > 0.0 else 0
+					best_id = int(sd["id"]) if h > 0.0 else 0
 
 			elevation[i] = best_h
 			island_id[i] = best_id
 
-			# Classify base terrain from sculpted elevation
 			if best_h <= -0.82:
 				terrain[i] = Terrain.DEEP_WATER
 			elif best_h <= 0.0:
@@ -220,10 +260,9 @@ func generate(new_seed: int = 1503, new_preset: int = MapPreset.STANDARD) -> voi
 			elif best_h > 2.35:
 				terrain[i] = Terrain.MOUNTAIN
 			else:
-				var fval := noise_forest.get_noise_2d(float(x), float(y))
+				var fval := noise_forest.get_noise_2d(fx, fy)
 				if fval > 0.14 and best_h < 2.1:
 					terrain[i] = Terrain.FOREST
-					# Species distribution: pine higher up, birch at edges, broadleaf oak in sheltered woods
 					if best_h > 1.45:
 						tree_species[i] = 2
 					elif fval < 0.26:
@@ -233,36 +272,22 @@ func generate(new_seed: int = 1503, new_preset: int = MapPreset.STANDARD) -> voi
 				else:
 					terrain[i] = Terrain.GRASS
 
-	# Flatten gentle town terrace on Island 1 near the western crescent bay so the harbor town sits naturally
 	_find_starter_hub_and_carve_terrace()
-
-	# Place geological deposits (stone outcrops, iron veins near ridges, salt flats near sheltered shores)
 	_place_geological_deposits()
-
-	# Place offshore fish shoals in coastal waters
 	_place_fish_shoals()
-
-	# Place discoverable archipelago secrets on outer islands & shoals
 	_place_secrets()
-
-	# Reveal starter island
 	reveal_radius(float(starter_hub_tile.x), float(starter_hub_tile.y), 26.0)
 
 
 func _create_island_specs() -> Array[Dictionary]:
 	var specs: Array[Dictionary] = []
-	var names := [
-		"Alderhaven", "Brineholm", "Galewatch", "Oakhaven",
-		"Saltholm", "Cairnreach", "Larkspur Cay", "Windward Holm",
-		"Kestrel Rock", "Amber Shoal",
-	]
-	# Island 1: Starter Island (generous, scenic harbor bay + northern limestone ridge)
-	var main_c := Vector2(width * 0.36, height * 0.52)
-	var main_rx := clampf(width * 0.24, 15.0, 22.0)
+	# Island 1: Starter Island (Alderhaven)
+	var main_c := Vector2(width * 0.36, height * 0.52) if preset == MapPreset.STANDARD else Vector2(width * 0.24, height * 0.50)
+	var main_rx := clampf(width * 0.24, 15.5, 22.0)
 	var main_ry := clampf(height * 0.30, 14.0, 20.0)
 	specs.append({
 		"id": 1,
-		"name": names[0],
+		"name": ISLAND_NAMES[0],
 		"center": main_c,
 		"rx": main_rx,
 		"ry": main_ry,
@@ -272,50 +297,74 @@ func _create_island_specs() -> Array[Dictionary]:
 		"ridge_height": 2.95,
 	})
 
-	var target_count := 3
-	if preset == MapPreset.LARGE:
-		target_count = 6
-	elif preset == MapPreset.HUGE:
-		target_count = 10
+	var target_count: int = PRESET_ISLAND_COUNTS.get(preset, 3)
 
-	# Secondary islands arranged gracefully across the archipelago sea
+	# Guaranteed well-framed anchors for Standard/Large + stratified placement for Huge/Grand/Continental
 	var fixed_anchors := [
-		Vector2(0.76, 0.28),
-		Vector2(0.78, 0.75),
-		Vector2(0.20, 0.18),
-		Vector2(0.52, 0.16),
-		Vector2(0.22, 0.84),
-		Vector2(0.55, 0.84),
+		Vector2(0.77, 0.27),
+		Vector2(0.77, 0.75),
+		Vector2(0.50, 0.20),
+		Vector2(0.52, 0.81),
+		Vector2(0.18, 0.18),
+		Vector2(0.20, 0.84),
 		Vector2(0.88, 0.50),
-		Vector2(0.12, 0.52),
-		Vector2(0.45, 0.44),
 	]
-	for k in range(1, target_count):
-		var anchor: Vector2 = fixed_anchors[(k - 1) % fixed_anchors.size()]
-		var jitter := Vector2(_rng.randf_range(-0.04, 0.04), _rng.randf_range(-0.04, 0.04))
+	var max_rx := 11.2 if preset == MapPreset.STANDARD else 14.2
+	var max_ry := 9.8 if preset == MapPreset.STANDARD else 12.6
+	for k in range(mini(fixed_anchors.size(), target_count - 1)):
+		var anchor: Vector2 = fixed_anchors[k]
+		var jitter := Vector2(_rng.randf_range(-0.02, 0.02), _rng.randf_range(-0.02, 0.02))
 		var c := Vector2((anchor.x + jitter.x) * width, (anchor.y + jitter.y) * height)
-		var rx := _rng.randf_range(8.5, 13.5)
-		var ry := _rng.randf_range(7.5, 12.0)
-		var ok := true
-		for prev in specs:
-			var min_dist: float = maxf(prev["rx"], prev["ry"]) + maxf(rx, ry) + 5.5
-			if c.distance_to(prev["center"]) < min_dist:
-				ok = false
-				break
-		if not ok:
-			continue
-		specs.append({
-			"id": specs.size() + 1,
-			"name": names[specs.size() % names.size()],
-			"center": c,
-			"rx": rx,
-			"ry": ry,
-			"rot": _rng.randf_range(-0.8, 0.8),
-			"ridge_center": c + Vector2(_rng.randf_range(-rx * 0.3, rx * 0.3), _rng.randf_range(-ry * 0.3, ry * 0.3)),
-			"ridge_radius": rx * 0.52,
-			"ridge_height": _rng.randf_range(1.6, 2.8),
-		})
+		var rx := _rng.randf_range(8.4, max_rx)
+		var ry := _rng.randf_range(7.4, max_ry)
+		if _island_fits(specs, c, rx, ry):
+			specs.append(_make_island_spec(specs.size() + 1, c, rx, ry))
+
+	# Fill remaining islands up to target_count via spatial candidate search
+	var attempts := 0
+	while specs.size() < target_count and attempts < target_count * 80:
+		attempts += 1
+		var shrink := 1.0 if attempts < target_count * 35 else 0.78
+		var rx := _rng.randf_range(8.2, max_rx) * shrink
+		var ry := _rng.randf_range(7.2, max_ry) * shrink
+		var mx := rx + 2.5
+		var my := ry + 2.5
+		if float(width) <= mx * 2.0 or float(height) <= my * 2.0:
+			break
+		var c := Vector2(
+			_rng.randf_range(mx, float(width) - mx),
+			_rng.randf_range(my, float(height) - my)
+		)
+		if _island_fits(specs, c, rx, ry):
+			specs.append(_make_island_spec(specs.size() + 1, c, rx, ry))
+
 	return specs
+
+
+func _island_fits(specs: Array[Dictionary], c: Vector2, rx: float, ry: float) -> bool:
+	if c.x - rx < 2.0 or c.x + rx > float(width) - 2.0 or c.y - ry < 2.0 or c.y + ry > float(height) - 2.0:
+		return false
+	var r_avg := (rx + ry) * 0.5
+	for prev in specs:
+		var pr_avg := (float(prev["rx"]) + float(prev["ry"])) * 0.5
+		var min_dist: float = (pr_avg + r_avg) * 0.96 + 3.2
+		if c.distance_to(prev["center"]) < min_dist:
+			return false
+	return true
+
+
+func _make_island_spec(iid: int, c: Vector2, rx: float, ry: float) -> Dictionary:
+	return {
+		"id": iid,
+		"name": ISLAND_NAMES[(iid - 1) % ISLAND_NAMES.size()],
+		"center": c,
+		"rx": rx,
+		"ry": ry,
+		"rot": _rng.randf_range(-0.85, 0.85),
+		"ridge_center": c + Vector2(_rng.randf_range(-rx * 0.3, rx * 0.3), _rng.randf_range(-ry * 0.3, ry * 0.3)),
+		"ridge_radius": rx * 0.52,
+		"ridge_height": _rng.randf_range(1.6, 2.75),
+	}
 
 
 func _find_starter_hub_and_carve_terrace() -> void:
@@ -323,14 +372,16 @@ func _find_starter_hub_and_carve_terrace() -> void:
 	var best_score := -9999.0
 	var best_tile := Vector2i(int(main_c.x) - 8, int(main_c.y))
 
-	for y in range(6, height - 6):
-		for x in range(6, width - 6):
+	var min_x := maxi(6, int(main_c.x - 28.0))
+	var max_x := mini(width - 6, int(main_c.x + 28.0))
+	var min_y := maxi(6, int(main_c.y - 26.0))
+	var max_y := mini(height - 6, int(main_c.y + 26.0))
+
+	for y in range(min_y, max_y):
+		for x in range(min_x, max_x):
 			var i := idx(x, y)
-			if island_id[i] != 1:
+			if island_id[i] != 1 or not is_buildable_land_terrain(terrain[i]):
 				continue
-			if not is_buildable_land_terrain(terrain[i]):
-				continue
-			# Must be coastal (water adjacent to west or south-west) with generous flat land to east
 			var adj_water := false
 			var west_water := false
 			for dy in range(-2, 3):
@@ -341,8 +392,6 @@ func _find_starter_hub_and_carve_terrace() -> void:
 							west_water = true
 			if not adj_water:
 				continue
-
-			# Score flat buildable land within 7 tiles inland
 			var flat_land := 0
 			for dy in range(-5, 6):
 				for dx in range(0, 9):
@@ -357,7 +406,6 @@ func _find_starter_hub_and_carve_terrace() -> void:
 
 	starter_hub_tile = best_tile
 
-	# Clear trees right at the landing harbor & gently smooth the coastal building meadow
 	for dy in range(-4, 5):
 		for dx in range(-2, 10):
 			var tx := best_tile.x + dx
@@ -367,14 +415,12 @@ func _find_starter_hub_and_carve_terrace() -> void:
 			var ti := idx(tx, ty)
 			if island_id[ti] == 1 and terrain[ti] == Terrain.FOREST and Vector2(dx - 3, dy).length() < 4.5:
 				terrain[ti] = Terrain.GRASS
-			# Keep town build area gently sloped rather than choppy
 			if island_id[ti] == 1 and elevation[ti] > 0.24 and elevation[ti] < 1.45:
 				var d := Vector2(dx - 3.0, dy).length()
 				if d < 8.0:
 					var blend := clampf(1.0 - d / 8.0, 0.0, 1.0) * 0.45
 					elevation[ti] = lerpf(elevation[ti], 0.62, blend)
 
-	# Find clear coastal water tile near hub for starter Cog ship
 	var best_water := Vector2i(maxi(2, best_tile.x - 4), best_tile.y)
 	var best_wdist := 999.0
 	for dy in range(-7, 8):
@@ -394,15 +440,20 @@ func _find_starter_hub_and_carve_terrace() -> void:
 func _place_geological_deposits() -> void:
 	for spec in islands:
 		var iid: int = spec["id"]
+		var c: Vector2 = spec["center"]
+		var rad := int(ceil(maxf(float(spec["rx"]), float(spec["ry"])) * 1.4)) + 4
 		var ridge_c: Vector2 = spec["ridge_center"]
 		var stone_placed := 0
 		var iron_placed := 0
 		var salt_placed := 0
 
-		# Scan island tiles near ridge shoulders for Stone & Iron, and sheltered shores for Salt
 		var candidates: Array[Vector2i] = []
-		for y in range(3, height - 3):
-			for x in range(3, width - 3):
+		var x0 := maxi(3, int(c.x) - rad)
+		var x1 := mini(width - 3, int(c.x) + rad)
+		var y0 := maxi(3, int(c.y) - rad)
+		var y1 := mini(height - 3, int(c.y) + rad)
+		for y in range(y0, y1):
+			for x in range(x0, x1):
 				var i := idx(x, y)
 				if island_id[i] != iid:
 					continue
@@ -412,7 +463,6 @@ func _place_geological_deposits() -> void:
 					continue
 				candidates.append(Vector2i(x, y))
 
-		# Sort by distance to ridge for stone & iron
 		candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 			return Vector2(a).distance_to(ridge_c) < Vector2(b).distance_to(ridge_c)
 		)
@@ -433,7 +483,6 @@ func _place_geological_deposits() -> void:
 					terrain[i] = Terrain.STONE_DEPOSIT
 					stone_placed += 1
 
-		# Salt flat near low elevation on opposite side of island
 		candidates.reverse()
 		for pos in candidates:
 			if salt_placed >= 2:
@@ -453,7 +502,7 @@ func _place_fish_shoals() -> void:
 			if terrain[i] != Terrain.WATER:
 				continue
 			if elevation[i] < -0.18 and elevation[i] > -0.78:
-				if _rng.randf() < 0.045:
+				if _rng.randf() < 0.042:
 					has_fish_shoal[i] = 1
 
 
@@ -491,6 +540,90 @@ func _place_secrets() -> void:
 		sid += 1
 
 
+func find_coastal_site(target_island_id: int, cx: float, cy: float, fp_w: int = 2, fp_h: int = 2) -> Vector2i:
+	var best := Vector2i(int(cx), int(cy))
+	var best_score := -99999.0
+	var x0 := maxi(3, int(cx) - 22)
+	var x1 := mini(width - fp_w - 2, int(cx) + 22)
+	var y0 := maxi(3, int(cy) - 22)
+	var y1 := mini(height - fp_h - 2, int(cy) + 22)
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			var ok := true
+			for dy in range(fp_h):
+				for dx in range(fp_w):
+					var ti := idx(x + dx, y + dy)
+					if island_id[ti] != target_island_id or not is_buildable_land_terrain(terrain[ti]) or building_id[ti] >= 0:
+						ok = false
+						break
+				if not ok:
+					break
+			if not ok or not is_adjacent_to_water(x, y, fp_w, fp_h):
+				continue
+			# Prefer sites with open flat interior behind them
+			var inland := 0
+			for dy in range(-4, 5):
+				for dx in range(-4, 5):
+					if in_bounds(x + dx, y + dy):
+						var ti := idx(x + dx, y + dy)
+						if island_id[ti] == target_island_id and is_buildable_land_terrain(terrain[ti]):
+							inland += 1
+			var score := float(inland) - Vector2(x, y).distance_to(Vector2(cx, cy)) * 0.4
+			if score > best_score:
+				best_score = score
+				best = Vector2i(x, y)
+	return best
+
+
+func find_nearest_walkable_land(sx: int, sy: int) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var best_d2 := 999999
+	for r in range(0, 12):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if abs(dx) != r and abs(dy) != r:
+					continue
+				var tx := sx + dx
+				var ty := sy + dy
+				if not in_bounds(tx, ty):
+					continue
+				var ti := idx(tx, ty)
+				if is_walkable_land_terrain(terrain[ti]) and building_id[ti] < 0:
+					var d2 := dx * dx + dy * dy
+					if d2 < best_d2:
+						best_d2 = d2
+						best = Vector2i(tx, ty)
+		if best.x >= 0:
+			return best
+	return best
+
+
+func find_water_near(tx: int, ty: int, min_dist: float = 1.5) -> Vector2i:
+	var best := Vector2i(clampi(tx, 1, width - 2), clampi(ty, 1, height - 2))
+	var best_d := 9999.0
+	for dy in range(-9, 10):
+		for dx in range(-9, 10):
+			var wx := tx + dx
+			var wy := ty + dy
+			if not in_bounds(wx, wy):
+				continue
+			if is_water_terrain(terrain[idx(wx, wy)]):
+				var d := Vector2(dx, dy).length()
+				if d >= min_dist and d < best_d:
+					best_d = d
+					best = Vector2i(wx, wy)
+	return best
+
+
+func is_coastal_land(tx: int, ty: int) -> bool:
+	if not in_bounds(tx, ty) or is_water_terrain(terrain[idx(tx, ty)]):
+		return false
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if in_bounds(tx + d.x, ty + d.y) and is_water_terrain(terrain[idx(tx + d.x, ty + d.y)]):
+			return true
+	return false
+
+
 func reveal_radius(cx: float, cy: float, radius: float) -> void:
 	var r2 := radius * radius
 	var min_x := maxi(0, int(floor(cx - radius)))
@@ -506,7 +639,6 @@ func reveal_radius(cx: float, cy: float, radius: float) -> void:
 
 
 func sample_height(wx: float, wz: float) -> float:
-	## Smooth bilinear ground elevation sample at continuous world coordinates (wx, wz).
 	var fx := clampf(wx - 0.5, 0.0, float(width - 1) - 0.001)
 	var fz := clampf(wz - 0.5, 0.0, float(height - 1) - 0.001)
 	var x0 := int(floor(fx))
@@ -590,9 +722,14 @@ func serialize_deltas() -> Dictionary:
 			roads.append([i % width, i / width, road_paved[i]])
 		if tree_felled[i] == 1:
 			felled.append([i % width, i / width])
+	var claimed_secrets: Array = []
+	for s in secrets:
+		if bool(s["claimed"]):
+			claimed_secrets.append(int(s["id"]))
 	return {
 		"seed": map_seed,
 		"preset": preset,
 		"roads": roads,
 		"felled": felled,
+		"claimed_secrets": claimed_secrets,
 	}

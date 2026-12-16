@@ -1,11 +1,11 @@
 class_name HudController
 extends CanvasLayer
 ## Dark Oak, Parchment & Brass UI (Design Bible Section 15).
-## - Docked top ledger bar with goods emblems & rising/steady/falling trends
-## - Docked bottom-left interactive Minimap
-## - Docked bottom-right Build Palette with 3D-rendered model thumbnails
-## - Single docked left Inspector (houses, workshops, ships, NPC profiles)
-## - Clean popovers for Saves, Audio, and Settings/Menu.
+## Full feature parity: Top ledger bar, Minimap (with rival cultures & drag-pan),
+## Build Palette with 3D thumbnails, Docked Inspector (houses, workshops, training/rally,
+## Troop Transport embark, Trade Ship cargo/routes, multi-unit formations),
+## Modals for Diplomacy, Tech Tree, Trade, Packs, Named+Autosave Saves, Old Forge Radio Audio,
+## GitHub Updates/What's New, and Game Menu (Skirmish/Raiders, Graphics Low/Med/High, UI Scale, 5 Map Sizes).
 
 signal build_selected(def_id: String)
 signal demolish_toggled(active: bool)
@@ -13,15 +13,24 @@ signal speed_changed(speed: float, paused: bool)
 signal day_key_selected(day_key: int, auto_cycle: bool)
 signal minimap_clicked(world_xz: Vector2)
 signal building_action(action: String, bid: int, extra: Variant)
+signal formation_selected(formation_kind: int)
 signal new_world_requested(seed_val: int, preset: int, living_demo: bool)
 signal save_requested(slot_name: String)
 signal load_requested(slot_name: String)
 signal delete_save_requested(slot_name: String)
 signal camera_option_changed(opt: String, val: Variant)
+signal graphics_preset_changed(preset: String)
+signal ui_scale_changed(scale_val: float)
+signal packs_changed(disabled_ids: Array[String])
+signal set_rally_mode_requested(bid: int)
+signal focus_world_requested(world_xz: Vector2)
 
 var _sim: SimEngine
 var _icons: IconStudio
 var _sound: SoundManager
+var _settings: SettingsManager
+var _updater: ReleaseUpdater
+var _char_builder: CharacterBuilder
 
 var _font_serif: FontFile
 var _font_sans: FontFile
@@ -30,34 +39,46 @@ var _theme: Theme
 
 # Root UI nodes
 var _root: Control
+var _select_box_overlay: Control
+var _select_box_rect: Rect2 = Rect2()
+var _select_box_active: bool = false
+var _float_layer: Control
+var _floating_labels: Array[Dictionary] = [] # { node: Label, world_pos: Vector3, age: float }
+
 var _top_bar: PanelContainer
 var _gold_lbl: Label
 var _pop_lbl: Label
 var _wind_lbl: Label
-var _res_labels: Dictionary = {}       # res_id -> { val: Label, trend: Label }
+var _res_labels: Dictionary = {}
 var _speed_btns: Dictionary = {}
 var _day_btns: Dictionary = {}
+var _diplo_btn: Button
+var _tech_btn: Button
 
 var _palette_panel: PanelContainer
 var _tab_btns: Dictionary = {}
 var _cards_grid: GridContainer
-var _card_icons: Dictionary = {}       # def_id -> TextureRect
-var _card_btns: Dictionary = {}        # def_id -> Button
+var _card_icons: Dictionary = {}
+var _card_btns: Dictionary = {}
 var _demolish_btn: Button
 var _hover_hint_lbl: Label
 var _active_tab: String = "infra"
 var _active_build_id: String = ""
 var _demolish_mode: bool = false
 
+var _formation_panel: PanelContainer
+var _formation_btns: Dictionary = {}
+
 var _inspector_panel: PanelContainer
 var _inspector_vbox: VBoxContainer
 var _inspected_building_id: int = -1
-var _inspected_unit_id: int = -1
+var _inspected_unit_ids: Array[int] = []
 
 var _minimap_panel: PanelContainer
 var _minimap_tex_rect: TextureRect
 var _minimap_img: Image
 var _minimap_tex: ImageTexture
+var _minimap_dragging: bool = false
 
 var _toast_panel: PanelContainer
 var _toast_lbl: Label
@@ -71,11 +92,23 @@ var _active_modal: String = ""
 var _ui_refresh_accum: float = 0.0
 
 
-func setup(sim: SimEngine, icons: IconStudio, sound: SoundManager) -> void:
+func setup(
+	sim: SimEngine,
+	icons: IconStudio,
+	sound: SoundManager,
+	settings: SettingsManager,
+	updater: ReleaseUpdater,
+	char_builder: CharacterBuilder
+) -> void:
 	_sim = sim
 	_icons = icons
 	_sound = sound
+	_settings = settings
+	_updater = updater
+	_char_builder = char_builder
 	_icons.building_icon_ready.connect(_on_building_icon_ready)
+	if _updater != null:
+		_updater.check_finished.connect(_on_update_check_finished)
 
 	_load_fonts_and_theme()
 
@@ -85,9 +118,22 @@ func setup(sim: SimEngine, icons: IconStudio, sound: SoundManager) -> void:
 	_root.theme = _theme
 	add_child(_root)
 
+	# World-projected floating text & drag selection box behind panels
+	_float_layer = Control.new()
+	_float_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_float_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_float_layer)
+
+	_select_box_overlay = Control.new()
+	_select_box_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_select_box_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_select_box_overlay.draw.connect(_draw_select_box)
+	_root.add_child(_select_box_overlay)
+
 	_build_top_bar()
 	_build_minimap()
 	_build_palette()
+	_build_formation_bar()
 	_build_inspector()
 	_build_toast()
 	_build_modal()
@@ -107,11 +153,9 @@ func _load_fonts_and_theme() -> void:
 		_theme.default_font = _font_sans
 	_theme.default_font_size = 13
 
-	# Panel Style: Dark Oak with crisp brass hairline border
 	var panel_sb := _make_stylebox(Palette.UI_OAK_DARK, Palette.UI_BRASS, 1, 5, 8)
 	_theme.set_stylebox("panel", "PanelContainer", panel_sb)
 
-	# Button Styles
 	var btn_norm := _make_stylebox(Palette.UI_OAK_CARD, Color("#6D5631"), 1, 4, 5)
 	var btn_hov := _make_stylebox(Color("#453728"), Palette.UI_BRASS_BRIGHT, 1, 4, 5)
 	var btn_press := _make_stylebox(Color("#544028"), Palette.UI_BRASS_BRIGHT, 2, 4, 5)
@@ -139,6 +183,69 @@ func _make_stylebox(bg: Color, border: Color, bw: int, radius: int, pad: int) ->
 
 
 # ---------------------------------------------------------------------------
+# DRAG SELECTION BOX & WORLD FLOATING TEXT
+# ---------------------------------------------------------------------------
+
+func set_selection_box(active: bool, rect: Rect2 = Rect2()) -> void:
+	_select_box_active = active
+	_select_box_rect = rect
+	if _select_box_overlay != null:
+		_select_box_overlay.queue_redraw()
+
+
+func _draw_select_box() -> void:
+	if not _select_box_active or _select_box_rect.size.length() < 4.0:
+		return
+	var fill := Color(Palette.UI_BRASS_BRIGHT.r, Palette.UI_BRASS_BRIGHT.g, Palette.UI_BRASS_BRIGHT.b, 0.16)
+	_select_box_overlay.draw_rect(_select_box_rect, fill, true)
+	_select_box_overlay.draw_rect(_select_box_rect, Palette.UI_BRASS_BRIGHT, false, 1.5)
+
+
+func spawn_floating_text(world_pos: Vector3, text: String, col: Color) -> void:
+	if _float_layer == null:
+		return
+	if _floating_labels.size() >= 10:
+		var old: Dictionary = _floating_labels.pop_front()
+		if is_instance_valid(old["node"]):
+			(old["node"] as Label).queue_free()
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _font_sans_bold != null:
+		lbl.add_theme_font_override("font", _font_sans_bold)
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.08, 0.06, 0.04, 0.92))
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 1)
+	_float_layer.add_child(lbl)
+	_floating_labels.append({ "node": lbl, "world_pos": world_pos, "age": 0.0 })
+
+
+func update_floating_texts(dt: float, cam: Camera3D) -> void:
+	if cam == null:
+		return
+	for i in range(_floating_labels.size() - 1, -1, -1):
+		var item: Dictionary = _floating_labels[i]
+		var lbl: Label = item["node"]
+		var age: float = float(item["age"]) + dt
+		item["age"] = age
+		if age >= 2.2 or not is_instance_valid(lbl):
+			if is_instance_valid(lbl):
+				lbl.queue_free()
+			_floating_labels.remove_at(i)
+			continue
+		var wp: Vector3 = item["world_pos"] + Vector3(0.0, age * 0.65, 0.0)
+		if cam.is_position_behind(wp):
+			lbl.visible = false
+		else:
+			lbl.visible = true
+			var sp := cam.unproject_position(wp)
+			lbl.position = sp - Vector2(lbl.size.x * 0.5, 10.0)
+			lbl.modulate.a = clampf(1.0 - maxf(0.0, (age - 1.3) / 0.9), 0.0, 1.0)
+
+
+# ---------------------------------------------------------------------------
 # TOP LEDGER BAR
 # ---------------------------------------------------------------------------
 
@@ -151,16 +258,15 @@ func _build_top_bar() -> void:
 	_top_bar.offset_left = 8
 	_top_bar.offset_right = -8
 	_top_bar.offset_top = 6
-	_top_bar.offset_bottom = 74
+	_top_bar.offset_bottom = 76
 	_root.add_child(_top_bar)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 4)
 	_top_bar.add_child(vbox)
 
-	# Row 1: Gold, Pop, Wind, Key Stockpiles with trend arrows, Speed
 	var r1 := HBoxContainer.new()
-	r1.add_theme_constant_override("separation", 10)
+	r1.add_theme_constant_override("separation", 9)
 	vbox.add_child(r1)
 
 	var gold_ic := TextureRect.new()
@@ -186,7 +292,6 @@ func _build_top_bar() -> void:
 
 	r1.add_child(_vsep())
 
-	# Key goods strip (Wood, Stone, Tools, Bricks, Fish, Cloth, Ale, Salt, Manuscripts)
 	var shown_goods := ["wood", "stone", "tools", "bricks", "fish", "cloth", "alcohol", "salt", "manuscripts"]
 	for rid in shown_goods:
 		var hb := HBoxContainer.new()
@@ -211,11 +316,10 @@ func _build_top_bar() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r1.add_child(spacer)
 
-	# Speed buttons
 	for cfg in [["||", 0.0, true], ["1×", 1.0, false], ["2×", 2.0, false], ["4×", 4.0, false]]:
 		var b := Button.new()
 		b.text = cfg[0]
-		b.custom_minimum_size = Vector2(34, 24)
+		b.custom_minimum_size = Vector2(32, 24)
 		var spd: float = cfg[1]
 		var is_p: bool = cfg[2]
 		b.pressed.connect(func() -> void:
@@ -227,9 +331,9 @@ func _build_top_bar() -> void:
 		_speed_btns[cfg[0]] = b
 	_highlight_speed("1×")
 
-	# Row 2: Utility Panels + Time-of-Day Light Key Switcher!
+	# Row 2: Archipelago Title + Diplomacy, Techs, Trade, Packs, Saves, Audio, Updates, Menu + Light Keys
 	var r2 := HBoxContainer.new()
-	r2.add_theme_constant_override("separation", 6)
+	r2.add_theme_constant_override("separation", 5)
 	vbox.add_child(r2)
 
 	var title_lbl := Label.new()
@@ -242,7 +346,11 @@ func _build_top_bar() -> void:
 
 	r2.add_child(_vsep())
 
-	for m_cfg in [["Saves", "saves"], ["Audio", "audio"], ["Menu (Esc)", "menu"]]:
+	for m_cfg in [
+		["Diplomacy", "diplomacy"], ["Techs", "techs"], ["Trade", "trade"],
+		["Packs", "packs"], ["Saves", "saves"], ["Audio", "audio"],
+		["Updates", "updates"], ["Menu (Esc)", "menu"],
+	]:
 		var mb := Button.new()
 		mb.text = m_cfg[0]
 		mb.custom_minimum_size = Vector2(0, 24)
@@ -252,6 +360,10 @@ func _build_top_bar() -> void:
 			toggle_modal(mid)
 		)
 		r2.add_child(mb)
+		if mid == "diplomacy":
+			_diplo_btn = mb
+		elif mid == "techs":
+			_tech_btn = mb
 
 	var sp2 := Control.new()
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -297,8 +409,7 @@ func _highlight_speed(active_label: String) -> void:
 
 
 func sync_day_key(dk: int) -> void:
-	var nm: String = str(SimEngine.DAY_KEY_NAMES.get(dk, "Afternoon"))
-	_highlight_day_btn(nm)
+	_highlight_day_btn(str(SimEngine.DAY_KEY_NAMES.get(dk, "Afternoon")))
 
 
 func _highlight_day_btn(active_label: String) -> void:
@@ -308,7 +419,7 @@ func _highlight_day_btn(active_label: String) -> void:
 
 
 # ---------------------------------------------------------------------------
-# BOTTOM-LEFT MINIMAP
+# BOTTOM-LEFT MINIMAP (WITH RIVAL CULTURES & DRAG-PAN)
 # ---------------------------------------------------------------------------
 
 func _build_minimap() -> void:
@@ -318,7 +429,7 @@ func _build_minimap() -> void:
 	_minimap_panel.anchor_top = 1.0
 	_minimap_panel.anchor_bottom = 1.0
 	_minimap_panel.offset_left = 10
-	_minimap_panel.offset_right = 340
+	_minimap_panel.offset_right = 344
 	_minimap_panel.offset_top = -152
 	_minimap_panel.offset_bottom = -10
 	_root.add_child(_minimap_panel)
@@ -328,7 +439,7 @@ func _build_minimap() -> void:
 	_minimap_panel.add_child(hb)
 
 	_minimap_tex_rect = TextureRect.new()
-	_minimap_tex_rect.custom_minimum_size = Vector2(146, 114)
+	_minimap_tex_rect.custom_minimum_size = Vector2(148, 114)
 	_minimap_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
 	_minimap_tex_rect.mouse_filter = Control.MOUSE_FILTER_STOP
 	_minimap_tex_rect.gui_input.connect(_on_minimap_input)
@@ -347,7 +458,7 @@ func _build_minimap() -> void:
 	info.add_child(h)
 
 	var hint := Label.new()
-	hint.text = "WASD / Mid-Drag: Pan\nQ/E: Rotate · R/F: Pitch\nWheel: Zoom · V: 28°/45°\nDrag roads · Right-click moves units"
+	hint.text = "WASD / Mid-Drag: Pan · Q/E: Turn\nDrag Box: Select Units · Dbl-Click: Type\nRight-Click: Move / Fish / Board / Siege\nCtrl +/-/0: UI Scale · V: 28°/45°"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -355,25 +466,38 @@ func _build_minimap() -> void:
 
 
 func _on_minimap_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var pos := (event as InputEventMouseButton).position
-		var sz := _minimap_tex_rect.size
-		if sz.x > 0 and sz.y > 0:
-			var wx := clampf(pos.x / sz.x, 0.0, 1.0) * float(_sim.map.width)
-			var wz := clampf(pos.y / sz.y, 0.0, 1.0) * float(_sim.map.height)
-			minimap_clicked.emit(Vector2(wx, wz))
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_minimap_dragging = (event as InputEventMouseButton).pressed
+		if _minimap_dragging:
+			_emit_minimap_pos((event as InputEventMouseButton).position)
+	elif event is InputEventMouseMotion and _minimap_dragging:
+		_emit_minimap_pos((event as InputEventMouseMotion).position)
+
+
+func _emit_minimap_pos(pos: Vector2) -> void:
+	var sz := _minimap_tex_rect.size
+	if sz.x > 0 and sz.y > 0:
+		var wx := clampf(pos.x / sz.x, 0.0, 1.0) * float(_sim.map.width)
+		var wz := clampf(pos.y / sz.y, 0.0, 1.0) * float(_sim.map.height)
+		minimap_clicked.emit(Vector2(wx, wz))
 
 
 func rebuild_minimap(cam_world: Vector2 = Vector2(-1, -1)) -> void:
 	var w := _sim.map.width
 	var h := _sim.map.height
-	if _minimap_img == null or _minimap_img.get_width() != w or _minimap_img.get_height() != h:
-		_minimap_img = Image.create(w, h, false, Image.FORMAT_RGB8)
+	# Downsample Continental/Grand minimap image to keep refresh instantaneous!
+	var step := 2 if w >= 192 else 1
+	var mw := maxi(1, w / step)
+	var mh := maxi(1, h / step)
+	if _minimap_img == null or _minimap_img.get_width() != mw or _minimap_img.get_height() != mh:
+		_minimap_img = Image.create(mw, mh, false, Image.FORMAT_RGB8)
 		_minimap_tex = ImageTexture.create_from_image(_minimap_img)
 		_minimap_tex_rect.texture = _minimap_tex
 
-	for y in range(h):
-		for x in range(w):
+	for my in range(mh):
+		var y := my * step
+		for mx in range(mw):
+			var x := mx * step
 			var i := _sim.map.idx(x, y)
 			var c: Color
 			if _sim.map.explored[i] == 0:
@@ -391,23 +515,84 @@ func rebuild_minimap(cam_world: Vector2 = Vector2(-1, -1)) -> void:
 					WorldMap.Terrain.FOREST: c = Palette.FOREST_FLOOR
 					WorldMap.Terrain.MOUNTAIN: c = Palette.CLIFF_SLATE
 					_: c = Palette.FIELDSTONE
-			_minimap_img.set_pixel(x, y, c)
+			_minimap_img.set_pixel(mx, my, c)
 
-	# Ships on chart
+	# Paint rival AI settlements in faction colors when discovered
+	for b in _sim.buildings:
+		var cid := int(b.get("owner_culture_id", 0))
+		if cid > 0:
+			var cult := _sim.get_culture(cid)
+			if bool(cult.get("discovered", false)):
+				var bx := clampi(int(b["center"].x) / step, 0, mw - 1)
+				var by := clampi(int(b["center"].y) / step, 0, mh - 1)
+				_minimap_img.set_pixel(bx, by, cult["color"])
+
+	# Ships, aircraft & raiders on chart
 	for u in _sim.units:
-		if bool(u["is_ship"]):
-			var sx := clampi(int(u["pos"].x), 0, w - 1)
-			var sy := clampi(int(u["pos"].y), 0, h - 1)
+		var sx := clampi(int(u["pos"].x) / step, 0, mw - 1)
+		var sy := clampi(int(u["pos"].y) / step, 0, mh - 1)
+		if str(u["faction"]) == "raider":
+			_minimap_img.set_pixel(sx, sy, Palette.UI_BAD)
+		elif bool(u["is_flying"]):
+			_minimap_img.set_pixel(sx, sy, Palette.UI_INFO)
+		elif bool(u["is_ship"]) and str(u["faction"]) == "player":
 			_minimap_img.set_pixel(sx, sy, Palette.UI_BRASS_BRIGHT)
 
 	# Camera marker
 	if cam_world.x >= 0:
-		var cx := clampi(int(cam_world.x), 1, w - 2)
-		var cy := clampi(int(cam_world.y), 1, h - 2)
+		var cx := clampi(int(cam_world.x) / step, 1, mw - 2)
+		var cy := clampi(int(cam_world.y) / step, 1, mh - 2)
 		for d in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			_minimap_img.set_pixel(cx + d.x, cy + d.y, Palette.UI_PARCHMENT)
 
 	_minimap_tex.update(_minimap_img)
+
+
+# ---------------------------------------------------------------------------
+# FORMATION SELECTOR BAR (APPEARS WHEN UNITS ARE SELECTED)
+# ---------------------------------------------------------------------------
+
+func _build_formation_bar() -> void:
+	_formation_panel = PanelContainer.new()
+	_formation_panel.anchor_left = 0.5
+	_formation_panel.anchor_right = 0.5
+	_formation_panel.anchor_top = 1.0
+	_formation_panel.anchor_bottom = 1.0
+	_formation_panel.offset_left = -165
+	_formation_panel.offset_right = 165
+	_formation_panel.offset_top = -54
+	_formation_panel.offset_bottom = -10
+	_formation_panel.visible = false
+	_root.add_child(_formation_panel)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	_formation_panel.add_child(hb)
+
+	var lbl := Label.new()
+	lbl.text = "Formation:"
+	lbl.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+	hb.add_child(lbl)
+
+	for kind in [Formations.Kind.BOX, Formations.Kind.LINE, Formations.Kind.WEDGE, Formations.Kind.LOOSE]:
+		var btn := Button.new()
+		btn.text = Formations.label(kind)
+		btn.custom_minimum_size = Vector2(54, 24)
+		var fk: int = kind
+		btn.pressed.connect(func() -> void:
+			_sound.play_click()
+			formation_selected.emit(fk)
+			_highlight_formation(fk)
+		)
+		hb.add_child(btn)
+		_formation_btns[fk] = btn
+	_highlight_formation(Formations.Kind.BOX)
+
+
+func _highlight_formation(active_kind: int) -> void:
+	for k in _formation_btns.keys():
+		var b: Button = _formation_btns[k]
+		b.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT if int(k) == active_kind else Palette.UI_PARCHMENT)
 
 
 # ---------------------------------------------------------------------------
@@ -430,7 +615,6 @@ func _build_palette() -> void:
 	vbox.add_theme_constant_override("separation", 6)
 	_palette_panel.add_child(vbox)
 
-	# Category tabs + Demolish toggle
 	var tab_row := HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 4)
 	vbox.add_child(tab_row)
@@ -464,7 +648,6 @@ func _build_palette() -> void:
 	)
 	tab_row.add_child(_demolish_btn)
 
-	# Scrollable Build Cards Grid
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -609,9 +792,9 @@ func _build_inspector() -> void:
 	_inspector_panel.anchor_top = 0.0
 	_inspector_panel.anchor_bottom = 0.0
 	_inspector_panel.offset_left = 10
-	_inspector_panel.offset_right = 296
+	_inspector_panel.offset_right = 316
 	_inspector_panel.offset_top = 84
-	_inspector_panel.offset_bottom = 440
+	_inspector_panel.offset_bottom = 486
 	_inspector_panel.visible = false
 	_root.add_child(_inspector_panel)
 
@@ -627,20 +810,34 @@ func _build_inspector() -> void:
 
 func inspect_building(bid: int) -> void:
 	_inspected_building_id = bid
-	_inspected_unit_id = -1
+	_inspected_unit_ids.clear()
+	_formation_panel.visible = false
 	_refresh_inspector()
 
 
 func inspect_unit(uid: int) -> void:
-	_inspected_unit_id = uid
+	inspect_units([uid])
+
+
+func inspect_units(uids: Array[int]) -> void:
+	_inspected_unit_ids = uids.duplicate()
 	_inspected_building_id = -1
+	var any_directable := false
+	for uid in uids:
+		var u := _sim.get_unit(uid)
+		if not u.is_empty() and bool(u["directable"]):
+			any_directable = true
+			break
+	_formation_panel.visible = any_directable
+	_highlight_formation(_sim.unit_formation)
 	_refresh_inspector()
 
 
 func clear_inspector() -> void:
 	_inspected_building_id = -1
-	_inspected_unit_id = -1
+	_inspected_unit_ids.clear()
 	_inspector_panel.visible = false
+	_formation_panel.visible = false
 
 
 func _refresh_inspector() -> void:
@@ -656,13 +853,25 @@ func _refresh_inspector() -> void:
 		_populate_building_inspector(b)
 		return
 
-	if _inspected_unit_id >= 0:
-		var u := _sim.get_unit(_inspected_unit_id)
+	if _inspected_unit_ids.size() == 1:
+		var u := _sim.get_unit(_inspected_unit_ids[0])
 		if u.is_empty():
 			_inspector_panel.visible = false
 			return
 		_inspector_panel.visible = true
 		_populate_unit_inspector(u)
+		return
+	elif _inspected_unit_ids.size() > 1:
+		var alive: Array[Dictionary] = []
+		for uid in _inspected_unit_ids:
+			var u := _sim.get_unit(uid)
+			if not u.is_empty():
+				alive.append(u)
+		if alive.is_empty():
+			_inspector_panel.visible = false
+			return
+		_inspector_panel.visible = true
+		_populate_multi_unit_inspector(alive)
 		return
 
 	_inspector_panel.visible = false
@@ -670,6 +879,7 @@ func _refresh_inspector() -> void:
 
 func _populate_building_inspector(b: Dictionary) -> void:
 	var def: Dictionary = _sim.registry.buildings.get(b["def_id"], {})
+	var owner_cid := int(b.get("owner_culture_id", 0))
 	var hdr := HBoxContainer.new()
 	_inspector_vbox.add_child(hdr)
 	var title := Label.new()
@@ -685,12 +895,40 @@ func _populate_building_inspector(b: Dictionary) -> void:
 	close_b.pressed.connect(clear_inspector)
 	hdr.add_child(close_b)
 
+	if owner_cid > 0:
+		var cult := _sim.get_culture(owner_cid)
+		var owner_l := Label.new()
+		owner_l.text = "Owned by %s (%s)" % [str(cult.get("name", "Rival")), DiplomacyData.relation_label(int(cult.get("relation", 0)))]
+		owner_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		owner_l.add_theme_color_override("font_color", Palette.UI_WARN)
+		_inspector_vbox.add_child(owner_l)
+
+	# Structural integrity HP bar when damaged or rival
+	var hp := int(b.get("hp", 500))
+	var mhp := maxi(1, int(b.get("max_hp", 500)))
+	if hp < mhp or owner_cid > 0:
+		var hp_l := Label.new()
+		hp_l.text = "Integrity: %d / %d HP" % [hp, mhp]
+		hp_l.add_theme_color_override("font_color", Palette.UI_GOOD if hp > mhp * 0.6 else Palette.UI_BAD)
+		_inspector_vbox.add_child(hp_l)
+		var hpb := ProgressBar.new()
+		hpb.min_value = 0.0; hpb.max_value = float(mhp); hpb.value = float(hp)
+		hpb.custom_minimum_size = Vector2(0, 14)
+		_inspector_vbox.add_child(hpb)
+
 	var desc := Label.new()
 	desc.text = str(def.get("description", ""))
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
 	_inspector_vbox.add_child(desc)
+
+	if owner_cid > 0:
+		var open_d := Button.new()
+		open_d.text = "Open Diplomacy Ledger"
+		open_d.pressed.connect(func() -> void: toggle_modal("diplomacy"))
+		_inspector_vbox.add_child(open_d)
+		return
 
 	if bool(b["is_housing"]):
 		var tid := str(b["tier_id"])
@@ -704,9 +942,8 @@ func _populate_building_inspector(b: Dictionary) -> void:
 		tier_lbl.add_theme_font_override("font", _font_sans_bold)
 		_inspector_vbox.add_child(tier_lbl)
 
-		var sat := float(b.get("satisfaction", 0.0))
 		var pb := ProgressBar.new()
-		pb.min_value = 0.0; pb.max_value = 100.0; pb.value = sat * 100.0
+		pb.min_value = 0.0; pb.max_value = 100.0; pb.value = float(b.get("satisfaction", 0.0)) * 100.0
 		pb.custom_minimum_size = Vector2(0, 16)
 		_inspector_vbox.add_child(pb)
 
@@ -714,8 +951,7 @@ func _populate_building_inspector(b: Dictionary) -> void:
 		for k in needs_met.keys():
 			var ok: bool = bool(needs_met[k])
 			var nl := Label.new()
-			var clean_k := str(k).trim_prefix("srv_").capitalize()
-			nl.text = ("✓ " if ok else "○ ") + clean_k
+			nl.text = ("✓ " if ok else "○ ") + str(k).trim_prefix("srv_").capitalize()
 			nl.add_theme_color_override("font_color", Palette.UI_GOOD if ok else Palette.UI_WARN)
 			_inspector_vbox.add_child(nl)
 	else:
@@ -735,17 +971,29 @@ func _populate_building_inspector(b: Dictionary) -> void:
 			rec.text = "Craft: %s%s (%.1fs)" % [in_txt, " + ".join(op), float(def.get("cycle_seconds", 6.0))]
 			_inspector_vbox.add_child(rec)
 
+		if str(def.get("behavior_id", "")) == "academy_research":
+			var al := Label.new()
+			al.text = "Royal Academy Bonus: +35% Research Speed"
+			al.add_theme_color_override("font_color", Palette.UI_INFO)
+			_inspector_vbox.add_child(al)
+		elif str(def.get("behavior_id", "")) == "watchtower_defense":
+			var wl := Label.new()
+			wl.text = "Auto-fires bolts at raiders & foes (7.5 tiles)"
+			wl.add_theme_color_override("font_color", Palette.UI_INFO)
+			_inspector_vbox.add_child(wl)
+
 		var road_lbl := Label.new()
 		var connected := bool(b.get("road_connected", true))
 		road_lbl.text = "Road linked" if connected else "Awaiting road connection"
 		road_lbl.add_theme_color_override("font_color", Palette.UI_GOOD if connected else Palette.UI_WARN)
 		_inspector_vbox.add_child(road_lbl)
 
-	# Trainable units / ships queue
+	# Trainable units / ships / aircraft + Meeting Point controls
 	var trainables: Array = def.get("trainable_units", [])
+	var bid_val: int = int(b["id"])
 	if trainables.size() > 0:
 		var t_hdr := Label.new()
-		t_hdr.text = "Commission Crew / Vessels"
+		t_hdr.text = "Commission Crew / Vessels (Shift = ×5)"
 		t_hdr.add_theme_font_override("font", _font_sans_bold)
 		t_hdr.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
 		_inspector_vbox.add_child(t_hdr)
@@ -758,15 +1006,35 @@ func _populate_building_inspector(b: Dictionary) -> void:
 			for ck in tc.keys():
 				cost_parts.append("%d %s" % [int(tc[ck]), "Gold" if ck == "gold" else _sim.registry.get_resource_name(ck)])
 			tb.text = "Train %s (%s)" % [str(pdef.get("name", pid)), ", ".join(cost_parts)]
-			var bid: int = int(b["id"])
 			var u_pid: String = str(pid)
 			tb.pressed.connect(func() -> void:
 				_sound.play_click()
 				var qty := 5 if Input.is_key_pressed(KEY_SHIFT) else 1
-				building_action.emit("train", bid, [u_pid, qty])
+				building_action.emit("train", bid_val, [u_pid, qty])
 				_refresh_inspector()
 			)
 			_inspector_vbox.add_child(tb)
+
+		# Meeting Point (Rally Point) row
+		var rally_row := HBoxContainer.new()
+		_inspector_vbox.add_child(rally_row)
+		var rbtn := Button.new()
+		rbtn.text = "Set Meeting Point"
+		rbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rbtn.pressed.connect(func() -> void:
+			_sound.play_click()
+			set_rally_mode_requested.emit(bid_val)
+		)
+		rally_row.add_child(rbtn)
+		if bool(b.get("has_rally", false)):
+			var cbtn := Button.new()
+			cbtn.text = "Clear"
+			cbtn.pressed.connect(func() -> void:
+				_sound.play_click()
+				_sim.clear_building_rally_point(bid_val)
+				_refresh_inspector()
+			)
+			rally_row.add_child(cbtn)
 
 		var q: Array = b.get("train_queue", [])
 		if q.size() > 0:
@@ -779,19 +1047,16 @@ func _populate_building_inspector(b: Dictionary) -> void:
 			for idx_q in range(mini(q.size(), 8)):
 				var qb := Button.new()
 				qb.text = "%d:%s ×" % [idx_q + 1, str(q[idx_q]).substr(0, 6)]
-				var bid: int = int(b["id"])
 				var slot_i := idx_q
 				qb.pressed.connect(func() -> void:
 					_sound.play_click()
-					building_action.emit("cancel_train", bid, slot_i)
+					building_action.emit("cancel_train", bid_val, slot_i)
 					_refresh_inspector()
 				)
 				qflow.add_child(qb)
 
-	# Pause & Demolish action row
 	var act_row := HBoxContainer.new()
 	_inspector_vbox.add_child(act_row)
-	var bid_val: int = int(b["id"])
 	var pause_b := Button.new()
 	pause_b.text = "Resume" if bool(b["paused"]) else "Pause"
 	pause_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -814,6 +1079,8 @@ func _populate_building_inspector(b: Dictionary) -> void:
 
 
 func _populate_unit_inspector(u: Dictionary) -> void:
+	var uid := int(u["id"])
+	var prof := str(u["prof_id"])
 	var hdr := HBoxContainer.new()
 	_inspector_vbox.add_child(hdr)
 	var title := Label.new()
@@ -834,6 +1101,12 @@ func _populate_unit_inspector(u: Dictionary) -> void:
 	sub.add_theme_font_override("font", _font_sans_bold)
 	_inspector_vbox.add_child(sub)
 
+	if int(u.get("attack_damage", 0)) > 0:
+		var atk := Label.new()
+		atk.text = "Attack %d · Range %.1f" % [int(u["attack_damage"]), float(u["attack_range"])]
+		atk.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+		_inspector_vbox.add_child(atk)
+
 	var trait_lbl := Label.new()
 	trait_lbl.text = "Trait: %s" % str(u.get("trait", "Steadfast"))
 	trait_lbl.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
@@ -845,16 +1118,136 @@ func _populate_unit_inspector(u: Dictionary) -> void:
 	th_lbl.add_theme_color_override("font_color", Palette.UI_INFO)
 	_inspector_vbox.add_child(th_lbl)
 
-	if bool(u["directable"]):
+	# Troop Transport Embarked Passengers
+	if int(u.get("transport_capacity", 0)) > 0 and bool(u["directable"]):
+		var emb: Array = u.get("embarked_units", [])
+		var el := Label.new()
+		el.text = "Troops Aboard: %d / %d" % [emb.size(), int(u["transport_capacity"])]
+		el.add_theme_font_override("font", _font_sans_bold)
+		el.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		_inspector_vbox.add_child(el)
+		for p in emb:
+			var pl := Label.new()
+			pl.text = "• %s (%s)" % [str(p["name"]), str(p["title"])]
+			_inspector_vbox.add_child(pl)
+		var hint := Label.new()
+		hint.text = "Select land troops & right-click this ship to board; right-click any distant shore to disembark."
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.add_theme_font_size_override("font_size", 11)
+		hint.add_theme_color_override("font_color", Palette.UI_GOOD)
+		_inspector_vbox.add_child(hint)
+
+	# Trade Ship Cargo Hold & Automated Trade Route
+	if prof == "trade_ship" and bool(u["directable"]):
+		var cargo: Dictionary = u.get("ship_cargo", {})
+		var cl := Label.new()
+		if cargo.is_empty():
+			cl.text = "Cargo Hold: Empty (Cap %d)" % int(u.get("carry_capacity", 15))
+		else:
+			cl.text = "Cargo Hold: %d %s" % [int(cargo["amount"]), _sim.registry.get_resource_name(str(cargo["res"]))]
+		cl.add_theme_font_override("font", _font_sans_bold)
+		_inspector_vbox.add_child(cl)
+
+		var lrow := HBoxContainer.new()
+		_inspector_vbox.add_child(lrow)
+		for rid in ["fish", "wood", "cloth", "salt"]:
+			var lb := Button.new()
+			lb.text = "+5 %s" % rid.substr(0, 4).capitalize()
+			var r_id: String = rid
+			lb.pressed.connect(func() -> void:
+				var res := _sim.trade_ship_load_cargo(uid, r_id, 5)
+				if res != "ok": show_toast(res, "warning")
+				_refresh_inspector()
+			)
+			lrow.add_child(lb)
+		if not cargo.is_empty():
+			var ub := Button.new()
+			ub.text = "Unload Hold to Storehouse"
+			ub.pressed.connect(func() -> void:
+				_sim.trade_ship_unload_cargo(uid)
+				_refresh_inspector()
+			)
+			_inspector_vbox.add_child(ub)
+
+		# Automated Trade Route selector
+		var route: Dictionary = u.get("trade_route", {})
+		var rlbl := Label.new()
+		rlbl.text = "Automated Trade Route:"
+		rlbl.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		_inspector_vbox.add_child(rlbl)
+		var any_partner := false
+		for c in _sim.cultures:
+			if bool(c["discovered"]) and not bool(c["defeated"]) and DiplomacyData.can_trade(int(c["relation"])):
+				any_partner = true
+				var cid: int = int(c["id"])
+				var active_here := int(route.get("culture_id", 0)) == cid
+				var rb := Button.new()
+				rb.text = ("■ Stop Route: " if active_here else "▶ Route: ") + str(c["name"]).substr(0, 22)
+				rb.pressed.connect(func() -> void:
+					var res := _sim.trade_ship_set_route(uid, 0 if active_here else cid)
+					if res != "ok": show_toast(res, "warning")
+					_refresh_inspector()
+				)
+				_inspector_vbox.add_child(rb)
+		if not any_partner:
+			var nl := Label.new()
+			nl.text = "Sign a Trade Pact in Diplomacy to automate sea routes."
+			nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			nl.add_theme_font_size_override("font_size", 11)
+			nl.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+			_inspector_vbox.add_child(nl)
+
+	elif bool(u["directable"]):
 		var cmd_hint := Label.new()
-		cmd_hint.text = "Right-click sea to chart & sail." if bool(u["is_ship"]) else "Right-click ground to march."
+		if bool(u["is_flying"]):
+			cmd_hint.text = "Right-click anywhere to fly over sea & mountains, or attack enemies."
+		elif prof == "fishing_boat":
+			cmd_hint.text = "Right-click sea or fish shoals to haul fresh Fish."
+		elif prof == "villager":
+			cmd_hint.text = "Right-click Forest/Stone/Iron/Salt/Coast to gather, or ground to march."
+		else:
+			cmd_hint.text = "Right-click ground to march, Troop Transport to board, or enemy to attack/besiege."
+		cmd_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		cmd_hint.add_theme_font_size_override("font_size", 11)
 		cmd_hint.add_theme_color_override("font_color", Palette.UI_GOOD)
 		_inspector_vbox.add_child(cmd_hint)
 
 
+func _populate_multi_unit_inspector(selected: Array[Dictionary]) -> void:
+	var hdr := HBoxContainer.new()
+	_inspector_vbox.add_child(hdr)
+	var title := Label.new()
+	title.text = "Company (%d Selected)" % selected.size()
+	if _font_serif != null:
+		title.add_theme_font_override("font", _font_serif)
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+	var close_b := Button.new()
+	close_b.text = "×"
+	close_b.pressed.connect(clear_inspector)
+	hdr.add_child(close_b)
+
+	var counts: Dictionary = {}
+	for u in selected:
+		var t := str(u["title"])
+		counts[t] = int(counts.get(t, 0)) + 1
+	for t in counts.keys():
+		var l := Label.new()
+		l.text = "• %d × %s" % [int(counts[t]), str(t)]
+		_inspector_vbox.add_child(l)
+
+	var hint := Label.new()
+	hint.text = "Formation: %s\nRight-click to march, board transport, or besiege enemy buildings." % Formations.label(_sim.unit_formation)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Palette.UI_GOOD)
+	_inspector_vbox.add_child(hint)
+
+
 # ---------------------------------------------------------------------------
-# TOAST & MODALS (Saves, Audio, Menu)
+# TOAST & MODALS (Diplomacy, Techs, Trade, Packs, Saves, Audio, Updates, Menu)
 # ---------------------------------------------------------------------------
 
 func _build_toast() -> void:
@@ -863,10 +1256,10 @@ func _build_toast() -> void:
 	_toast_panel.anchor_right = 0.5
 	_toast_panel.anchor_top = 0.0
 	_toast_panel.anchor_bottom = 0.0
-	_toast_panel.offset_left = -240
-	_toast_panel.offset_right = 240
+	_toast_panel.offset_left = -280
+	_toast_panel.offset_right = 280
 	_toast_panel.offset_top = 84
-	_toast_panel.offset_bottom = 116
+	_toast_panel.offset_bottom = 118
 	_toast_panel.visible = false
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_toast_panel)
@@ -885,7 +1278,7 @@ func show_toast(text: String, tone: String = "info") -> void:
 		"bad": _toast_lbl.add_theme_color_override("font_color", Palette.UI_BAD)
 		_: _toast_lbl.add_theme_color_override("font_color", Palette.UI_PARCHMENT)
 	_toast_panel.visible = true
-	_toast_timer = 4.2
+	_toast_timer = 4.6
 
 
 func _build_modal() -> void:
@@ -894,10 +1287,10 @@ func _build_modal() -> void:
 	_modal_panel.anchor_right = 0.5
 	_modal_panel.anchor_top = 0.5
 	_modal_panel.anchor_bottom = 0.5
-	_modal_panel.offset_left = -210
-	_modal_panel.offset_right = 210
-	_modal_panel.offset_top = -195
-	_modal_panel.offset_bottom = 195
+	_modal_panel.offset_left = -270
+	_modal_panel.offset_right = 270
+	_modal_panel.offset_top = -245
+	_modal_panel.offset_bottom = 245
 	_modal_panel.visible = false
 	_root.add_child(_modal_panel)
 
@@ -938,22 +1331,378 @@ func toggle_modal(which: String) -> void:
 	if _active_modal == which and _modal_panel.visible:
 		close_modal()
 		return
+	open_modal(which)
+
+
+func open_modal(which: String) -> void:
 	_active_modal = which
 	_modal_panel.visible = true
 	for c in _modal_body.get_children():
 		c.queue_free()
 
 	match which:
+		"diplomacy":
+			_modal_title.text = "Archipelago Diplomacy"
+			_populate_diplomacy_modal()
+		"techs":
+			_modal_title.text = "Royal Academy & Technologies"
+			_populate_techs_modal()
+		"trade":
+			_modal_title.text = "Coastal Contor Trade Ledger"
+			_populate_trade_modal()
+		"packs":
+			_modal_title.text = "Content Packs & Mixamo Rigs"
+			_populate_packs_modal()
 		"saves":
-			_modal_title.text = "Archipelago Ledgers (Saves)"
+			_modal_title.text = "Archipelago Ledgers (Saves & Autosaves)"
 			_populate_saves_modal()
 		"audio":
-			_modal_title.text = "Harbour Soundscape"
+			_modal_title.text = "Harbour Soundscape & Old Forge Radio"
 			_populate_audio_modal()
+		"updates":
+			_modal_title.text = "Updates & What's New"
+			_populate_updates_modal()
 		"menu":
 			_modal_title.text = "Archipelago — Charter & Display"
 			_populate_menu_modal()
 
+
+func _refresh_active_modal() -> void:
+	if _modal_panel.visible and not _active_modal.is_empty():
+		open_modal(_active_modal)
+
+
+# --- DIPLOMACY MODAL ---
+
+func _populate_diplomacy_modal() -> void:
+	if _sim.cultures.is_empty():
+		var l := Label.new()
+		l.text = "No rival island cultures on this sea chart."
+		_modal_body.add_child(l)
+		return
+
+	for c in _sim.cultures:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_stylebox(Palette.UI_OAK_PANEL, Palette.UI_BRASS, 1, 4, 8))
+		_modal_body.add_child(card)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 5)
+		card.add_child(vb)
+
+		var cid: int = int(c["id"])
+		if not bool(c["discovered"]):
+			var ul := Label.new()
+			ul.text = "Uncharted Island Culture — Sail a Ship or Aircraft to outer islands to establish contact."
+			ul.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ul.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+			vb.add_child(ul)
+			continue
+
+		var top_r := HBoxContainer.new()
+		vb.add_child(top_r)
+		var swatch := ColorRect.new()
+		swatch.color = c["color"]
+		swatch.custom_minimum_size = Vector2(14, 14)
+		top_r.add_child(swatch)
+		var nm := Label.new()
+		nm.text = "%s — %s" % [str(c["name"]), str(c["leader_name"])]
+		nm.add_theme_font_override("font", _font_sans_bold)
+		nm.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_r.add_child(nm)
+		var jmp := Button.new()
+		jmp.text = "Chart"
+		var ht: Vector2i = c["hub_tile"]
+		jmp.pressed.connect(func() -> void:
+			focus_world_requested.emit(Vector2(float(ht.x), float(ht.y)))
+			close_modal()
+		)
+		top_r.add_child(jmp)
+
+		if bool(c["defeated"]):
+			var df := Label.new()
+			df.text = "Annexed into your Archipelago."
+			df.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+			vb.add_child(df)
+			continue
+
+		var rel := int(c["relation"])
+		var att := int(c["attitude"])
+		var info := Label.new()
+		info.text = "“%s” · Pop %d (%s) · Relation: %s · Attitude: %d/100 (%s)" % [
+			str(c["motto"]), int(c["population"]), _sim.registry.get_tier_display_name(str(c["tier_id"])),
+			DiplomacyData.relation_label(rel), att, DiplomacyData.attitude_label(att)
+		]
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_theme_font_size_override("font_size", 12)
+		vb.add_child(info)
+
+		# Surrender Resolution!
+		if bool(c["capitulated"]):
+			var surr := Label.new()
+			surr.text = "Their Coastal Contor has fallen! Choose your terms:"
+			surr.add_theme_color_override("font_color", Palette.UI_GOOD)
+			vb.add_child(surr)
+			var srow := HBoxContainer.new()
+			vb.add_child(srow)
+			var vb_btn := Button.new()
+			vb_btn.text = "Demand Tribute (Vassal)"
+			vb_btn.pressed.connect(func() -> void:
+				_sim.diplomacy_resolve_capitulation(cid, false)
+				_refresh_active_modal()
+			)
+			srow.add_child(vb_btn)
+			var ab_btn := Button.new()
+			ab_btn.text = "Annex Island & Treasury"
+			ab_btn.add_theme_color_override("font_color", Palette.UI_WARN)
+			ab_btn.pressed.connect(func() -> void:
+				_sim.diplomacy_resolve_capitulation(cid, true)
+				_refresh_active_modal()
+			)
+			srow.add_child(ab_btn)
+			continue
+
+		var act := HFlowContainer.new()
+		vb.add_child(act)
+
+		var gift_b := Button.new()
+		gift_b.text = "Gift 100g"
+		gift_b.pressed.connect(func() -> void:
+			var r := _sim.diplomacy_offer_gift(cid, 100)
+			if r != "ok": show_toast(r, "warning")
+			_refresh_active_modal()
+		)
+		act.add_child(gift_b)
+
+		if rel == DiplomacyData.Relation.NEUTRAL:
+			var tp := Button.new()
+			tp.text = "Trade Pact (50+)"
+			tp.pressed.connect(func() -> void:
+				var r := _sim.diplomacy_set_relation(cid, DiplomacyData.Relation.TRADE_PACT)
+				if r != "ok": show_toast(r, "warning")
+				_refresh_active_modal()
+			)
+			act.add_child(tp)
+		if rel == DiplomacyData.Relation.TRADE_PACT:
+			var al := Button.new()
+			al.text = "Alliance (75+)"
+			al.pressed.connect(func() -> void:
+				var r := _sim.diplomacy_set_relation(cid, DiplomacyData.Relation.ALLIANCE)
+				if r != "ok": show_toast(r, "warning")
+				_refresh_active_modal()
+			)
+			act.add_child(al)
+		if rel == DiplomacyData.Relation.WAR:
+			var rep := mini(3000, 120 + int(c["war_damage_taken"]) / 8)
+			var pc := Button.new()
+			pc.text = "Offer Peace (%dg)" % rep
+			pc.pressed.connect(func() -> void:
+				var r := _sim.diplomacy_set_relation(cid, DiplomacyData.Relation.NEUTRAL)
+				if r != "ok": show_toast(r, "warning")
+				_refresh_active_modal()
+			)
+			act.add_child(pc)
+		else:
+			var wb := Button.new()
+			wb.text = "Declare War"
+			wb.add_theme_color_override("font_color", Palette.UI_BAD)
+			wb.pressed.connect(func() -> void:
+				var r := _sim.diplomacy_set_relation(cid, DiplomacyData.Relation.WAR)
+				if r != "ok": show_toast(r, "warning")
+				_refresh_active_modal()
+			)
+			act.add_child(wb)
+
+		if DiplomacyData.can_trade(rel):
+			var exp_name := _sim.registry.get_resource_name(str(c["specialty_export"]))
+			var imp_name := _sim.registry.get_resource_name(str(c["desired_import"]))
+			var trow := HBoxContainer.new()
+			vb.add_child(trow)
+			var buy_b := Button.new()
+			buy_b.text = "Import 5 %s" % exp_name
+			buy_b.pressed.connect(func() -> void:
+				var r := _sim.diplomacy_trade(cid, true, 5)
+				if r != "ok": show_toast(r, "warning")
+				_refresh_active_modal()
+			)
+			trow.add_child(buy_b)
+			var sell_b := Button.new()
+			sell_b.text = "Export 5 %s" % imp_name
+			sell_b.pressed.connect(func() -> void:
+				var r := _sim.diplomacy_trade(cid, false, 5)
+				if r != "ok": show_toast(r, "warning")
+				_refresh_active_modal()
+			)
+			trow.add_child(sell_b)
+
+
+# --- TECHS MODAL ---
+
+func _populate_techs_modal() -> void:
+	var bonus := _sim.get_research_speed_bonus()
+	var hdr := Label.new()
+	hdr.text = "Research Speed: %d%% (Royal Academy bonus: +%d%%)" % [int(round((1.0 + bonus) * 100.0)), int(round(bonus * 100.0))]
+	hdr.add_theme_color_override("font_color", Palette.UI_INFO)
+	_modal_body.add_child(hdr)
+
+	if not _sim.active_research.is_empty():
+		var tid := str(_sim.active_research["tech_id"])
+		var tname := str(_sim.registry.techs.get(tid, {}).get("name", tid))
+		var al := Label.new()
+		al.text = "Currently Researching: %s (%.0f%%)" % [tname, (float(_sim.active_research["progress"]) / maxf(0.1, float(_sim.active_research["total"]))) * 100.0]
+		al.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		_modal_body.add_child(al)
+		var pb := ProgressBar.new()
+		pb.min_value = 0.0; pb.max_value = float(_sim.active_research["total"]); pb.value = float(_sim.active_research["progress"])
+		_modal_body.add_child(pb)
+
+	for tcid in _sim.registry.tech_order:
+		var tc: Dictionary = _sim.registry.techs[tcid]
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_stylebox(Palette.UI_OAK_PANEL, Color("#6D5631"), 1, 4, 8))
+		_modal_body.add_child(card)
+		var vb := VBoxContainer.new()
+		card.add_child(vb)
+
+		var done := _sim.researched_techs.has(tcid)
+		var in_prog := str(_sim.active_research.get("tech_id", "")) == tcid
+		var row := HBoxContainer.new()
+		vb.add_child(row)
+		var nm := Label.new()
+		nm.text = str(tc.get("name", tcid)) + (" [Researched]" if done else "")
+		nm.add_theme_font_override("font", _font_sans_bold)
+		nm.add_theme_color_override("font_color", Palette.UI_GOOD if done else Palette.UI_BRASS_BRIGHT)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nm)
+
+		if not done and not in_prog:
+			var rb := Button.new()
+			rb.text = "Research"
+			rb.disabled = not _sim.active_research.is_empty()
+			var tech_key: String = tcid
+			rb.pressed.connect(func() -> void:
+				var res := _sim.start_research(tech_key)
+				if res != "ok": show_toast(res, "warning")
+				else: _sound.play_chime()
+				_refresh_active_modal()
+			)
+			row.add_child(rb)
+
+		var dl := Label.new()
+		var req_b := str(tc.get("required_building", ""))
+		var req_name := str(_sim.registry.buildings.get(req_b, {}).get("name", req_b))
+		var cost_s := "%dg" % int(tc.get("gold_cost", 100))
+		for rk in (tc.get("resource_cost", {}) as Dictionary).keys():
+			cost_s += " · %d %s" % [int(tc["resource_cost"][rk]), _sim.registry.get_resource_name(rk)]
+		dl.text = "%s\nRequires: %s · Cost: %s (%.0fs)" % [str(tc.get("description", "")), req_name, cost_s, float(tc.get("research_seconds", 14.0))]
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.add_theme_font_size_override("font_size", 11)
+		dl.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+		vb.add_child(dl)
+
+
+# --- TRADE MODAL ---
+
+func _populate_trade_modal() -> void:
+	var note := Label.new()
+	note.text = "Direct harbor exchange at your Coastal Contor (or assign Trade Cogs to rival routes in the unit inspector)."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 12)
+	note.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+	_modal_body.add_child(note)
+
+	for rid in _sim.registry.resource_order:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_modal_body.add_child(row)
+		var ic := TextureRect.new()
+		ic.texture = _icons.get_good_icon(rid)
+		ic.custom_minimum_size = Vector2(20, 20)
+		ic.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+		row.add_child(ic)
+		var nm := Label.new()
+		nm.text = "%s (Have %d)" % [_sim.registry.get_resource_name(rid), int(_sim.stockpile.get(rid, 0))]
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nm)
+
+		var bp := _sim.registry.resource_buy_price(rid) * 5
+		var sp := _sim.registry.resource_sell_price(rid) * 5
+		var r_key: String = rid
+		var buy_b := Button.new()
+		buy_b.text = "Buy 5 (-%dg)" % bp
+		buy_b.pressed.connect(func() -> void:
+			var r := _sim.trade_resource(r_key, 5)
+			if r != "ok": show_toast(r, "warning")
+			_refresh_active_modal()
+		)
+		row.add_child(buy_b)
+		var sell_b := Button.new()
+		sell_b.text = "Sell 5 (+%dg)" % sp
+		sell_b.pressed.connect(func() -> void:
+			var r := _sim.trade_resource(r_key, -5)
+			if r != "ok": show_toast(r, "warning")
+			_refresh_active_modal()
+		)
+		row.add_child(sell_b)
+
+
+# --- PACKS MODAL ---
+
+func _populate_packs_modal() -> void:
+	var note := Label.new()
+	note.text = "Packs Folder: %s\nToggle optional expansion packs below (applied on New Archipelago or reload)." % _sim.registry.active_packs_root
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 11)
+	note.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+	_modal_body.add_child(note)
+
+	for p in _sim.registry.packs:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_stylebox(Palette.UI_OAK_PANEL, Color("#6D5631"), 1, 4, 8))
+		_modal_body.add_child(card)
+		var vb := VBoxContainer.new()
+		card.add_child(vb)
+
+		var pid := str(p["id"])
+		var is_core := bool(p.get("is_core", false))
+		var enabled := bool(p.get("enabled", true))
+		var cb := CheckButton.new()
+		cb.text = "%s (v%s)%s" % [str(p.get("name", pid)), str(p.get("version", "0.1")), " — Core" if is_core else ""]
+		cb.button_pressed = enabled
+		cb.disabled = is_core
+		cb.toggled.connect(func(on: bool) -> void:
+			if on:
+				_settings.disabled_packs.erase(pid)
+			elif not _settings.disabled_packs.has(pid):
+				_settings.disabled_packs.append(pid)
+			_settings.save_settings()
+			packs_changed.emit(_settings.disabled_packs.duplicate())
+			show_toast("Pack settings saved — start a New Archipelago to apply.", "info")
+		)
+		vb.add_child(cb)
+
+		var cts: Dictionary = p.get("counts", {})
+		var cl := Label.new()
+		cl.text = "%d buildings · %d resources · %d professions · %d tiers · %d techs" % [
+			int(cts.get("buildings", 0)), int(cts.get("resources", 0)),
+			int(cts.get("professions", 0)), int(cts.get("tiers", 0)), int(cts.get("techs", 0))
+		]
+		cl.add_theme_font_size_override("font_size", 11)
+		cl.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+		vb.add_child(cl)
+
+	if _char_builder != null:
+		var sep := HSeparator.new()
+		_modal_body.add_child(sep)
+		var mx := Label.new()
+		mx.text = "Character Rigs: " + _char_builder.get_mixamo_override_summary()
+		mx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mx.add_theme_font_size_override("font_size", 11)
+		mx.add_theme_color_override("font_color", Palette.UI_INFO)
+		_modal_body.add_child(mx)
+
+
+# --- SAVES MODAL (WITH ROTATING AUTOSAVES & KEEP AS...) ---
 
 func _populate_saves_modal() -> void:
 	var row := HBoxContainer.new()
@@ -968,23 +1717,25 @@ func _populate_saves_modal() -> void:
 	sb.pressed.connect(func() -> void:
 		_sound.play_chime()
 		save_requested.emit(inp.text)
-		toggle_modal("saves")
-		toggle_modal("saves")
+		_refresh_active_modal()
 	)
 	row.add_child(sb)
 
 	var saves := SaveManager.list_saves()
 	if saves.is_empty():
 		var empty_l := Label.new()
-		empty_l.text = "No saved ledgers yet."
+		empty_l.text = "No saved ledgers yet. Rotating autosaves run every 2 minutes."
 		empty_l.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
 		_modal_body.add_child(empty_l)
 	for s in saves:
 		var sr := HBoxContainer.new()
 		_modal_body.add_child(sr)
+		var is_auto := bool(s.get("is_autosave", false))
 		var lbl := Label.new()
-		lbl.text = "%s · Pop %d · %dg" % [str(s["name"]), int(s["population"]), int(s["gold"])]
+		lbl.text = "%s%s · Pop %d · %dg" % ["[Auto] " if is_auto else "", str(s["name"]), int(s["population"]), int(s["gold"])]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if is_auto:
+			lbl.add_theme_color_override("font_color", Palette.UI_INFO)
 		sr.add_child(lbl)
 		var slot_f: String = str(s["file"])
 		var lb := Button.new()
@@ -995,15 +1746,28 @@ func _populate_saves_modal() -> void:
 			close_modal()
 		)
 		sr.add_child(lb)
+		if is_auto:
+			var kp := Button.new()
+			kp.text = "Keep As..."
+			kp.pressed.connect(func() -> void:
+				var target_n := inp.text.strip_edges()
+				if target_n.is_empty():
+					target_n = "Kept_" + slot_f
+				if SaveManager.promote_or_rename_save(slot_f, target_n, true):
+					show_toast("Promoted autosave to '%s'." % target_n, "good")
+					_refresh_active_modal()
+			)
+			sr.add_child(kp)
 		var db := Button.new()
 		db.text = "×"
 		db.pressed.connect(func() -> void:
 			delete_save_requested.emit(slot_f)
-			toggle_modal("saves")
-			toggle_modal("saves")
+			_refresh_active_modal()
 		)
 		sr.add_child(db)
 
+
+# --- AUDIO & OLD FORGE RADIO MODAL ---
 
 func _populate_audio_modal() -> void:
 	var trk := Label.new()
@@ -1032,9 +1796,16 @@ func _populate_audio_modal() -> void:
 		sl.value = float(s_cfg[1])
 		var kind: String = s_cfg[2]
 		sl.value_changed.connect(func(v: float) -> void:
-			if kind == "music": _sound.set_volumes(v, _sound.ambience_volume, _sound.sfx_volume, _sound.muted)
-			elif kind == "ambience": _sound.set_volumes(_sound.music_volume, v, _sound.sfx_volume, _sound.muted)
-			else: _sound.set_volumes(_sound.music_volume, _sound.ambience_volume, v, _sound.muted)
+			if kind == "music":
+				_sound.set_volumes(v, _sound.ambience_volume, _sound.sfx_volume, _sound.muted)
+				_settings.music_volume = v
+			elif kind == "ambience":
+				_sound.set_volumes(_sound.music_volume, v, _sound.sfx_volume, _sound.muted)
+				_settings.ambience_volume = v
+			else:
+				_sound.set_volumes(_sound.music_volume, _sound.ambience_volume, v, _sound.muted)
+				_settings.sfx_volume = v
+			_settings.save_settings()
 		)
 		_modal_body.add_child(sl)
 
@@ -1043,26 +1814,197 @@ func _populate_audio_modal() -> void:
 	mute_cb.button_pressed = _sound.muted
 	mute_cb.toggled.connect(func(on: bool) -> void:
 		_sound.set_volumes(_sound.music_volume, _sound.ambience_volume, _sound.sfx_volume, on)
+		_settings.muted = on
+		_settings.save_settings()
 	)
 	_modal_body.add_child(mute_cb)
 
+	var sep := HSeparator.new()
+	_modal_body.add_child(sep)
+	var rh := Label.new()
+	rh.text = "Old Forge Radio — Period Playlist"
+	rh.add_theme_font_override("font", _font_sans_bold)
+	rh.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	_modal_body.add_child(rh)
+
+	var rflow := HFlowContainer.new()
+	_modal_body.add_child(rflow)
+	var tracks := _sound.get_radio_track_names()
+	for idx in range(tracks.size()):
+		var tb := Button.new()
+		tb.text = tracks[idx]
+		var ti := idx
+		tb.pressed.connect(func() -> void:
+			_sound.play_radio_track(ti)
+			trk.text = "Now Playing: %s" % _sound.get_track_label()
+		)
+		rflow.add_child(tb)
+
+
+# --- UPDATES & WHAT'S NEW MODAL ---
+
+func _populate_updates_modal() -> void:
+	var info := _updater.get_info() if _updater != null else {}
+	var status := str(info.get("status", "idle"))
+	var st_lbl := Label.new()
+	match status:
+		"checking":
+			st_lbl.text = "Checking GitHub (%s)..." % SettingsManager.GITHUB_REPO
+			st_lbl.add_theme_color_override("font_color", Palette.UI_INFO)
+		"update_available":
+			st_lbl.text = "Update Available: %s (Current: %s)" % [str(info["latest_version"]), str(info["current_version"])]
+			st_lbl.add_theme_color_override("font_color", Palette.UI_GOOD)
+		"up_to_date":
+			st_lbl.text = "Up to date (%s)" % str(info["current_version"])
+			st_lbl.add_theme_color_override("font_color", Palette.UI_GOOD)
+		"error":
+			st_lbl.text = "Current: %s · %s" % [SettingsManager.APP_VERSION, str(info.get("last_error", ""))]
+			st_lbl.add_theme_color_override("font_color", Palette.UI_WARN)
+		_:
+			st_lbl.text = "Installed Version: %s" % SettingsManager.APP_VERSION
+	_modal_body.add_child(st_lbl)
+
+	var brow := HBoxContainer.new()
+	_modal_body.add_child(brow)
+	var chk := Button.new()
+	chk.text = "Check GitHub Now"
+	chk.pressed.connect(func() -> void:
+		if _updater != null:
+			_updater.check_for_updates()
+			_refresh_active_modal()
+	)
+	brow.add_child(chk)
+	var open_b := Button.new()
+	open_b.text = "Open Releases Page"
+	open_b.pressed.connect(func() -> void:
+		OS.shell_open(str(info.get("release_url", ReleaseUpdater.RELEASES_PAGE)))
+	)
+	brow.add_child(open_b)
+
+	var auto_cb := CheckButton.new()
+	auto_cb.text = "Check GitHub for updates on startup"
+	auto_cb.button_pressed = _settings.check_updates_on_startup
+	auto_cb.toggled.connect(func(on: bool) -> void:
+		_settings.check_updates_on_startup = on
+		_settings.save_settings()
+	)
+	_modal_body.add_child(auto_cb)
+
+	var sep := HSeparator.new()
+	_modal_body.add_child(sep)
+	var wn := Label.new()
+	wn.text = "What's New"
+	wn.add_theme_font_override("font", _font_sans_bold)
+	wn.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	_modal_body.add_child(wn)
+
+	var notes := Label.new()
+	var remote_notes := str(info.get("release_notes", ""))
+	notes.text = remote_notes if not remote_notes.is_empty() else (_updater.get_local_changelog() if _updater != null else "")
+	notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notes.add_theme_font_size_override("font_size", 12)
+	notes.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
+	_modal_body.add_child(notes)
+
+
+func _on_update_check_finished(info: Dictionary) -> void:
+	if str(info.get("status", "")) == "update_available":
+		show_toast("New Archipelago release %s available! Open Updates." % str(info["latest_version"]), "good")
+	if _active_modal == "updates" and _modal_panel.visible:
+		_refresh_active_modal()
+
+
+# --- GAME MENU MODAL (SKIRMISH, GRAPHICS, UI SCALE, 5 MAP SIZES) ---
 
 func _populate_menu_modal() -> void:
+	# 1. Mode: Peaceful vs Skirmish
+	var mh := Label.new()
+	mh.text = "Gameplay Mode"
+	mh.add_theme_font_override("font", _font_sans_bold)
+	mh.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	_modal_body.add_child(mh)
+
+	var sk_row := HBoxContainer.new()
+	_modal_body.add_child(sk_row)
+	var p_cb := CheckButton.new()
+	p_cb.text = "Peaceful Mode (Uncheck for Skirmish Raiders)"
+	p_cb.button_pressed = _sim.peaceful_mode
+	p_cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p_cb.toggled.connect(func(on: bool) -> void:
+		_sim.peaceful_mode = on
+		show_toast("Peaceful Mode enabled." if on else "Skirmish Mode active — Corsair Raiders will probe your shores!", "warning" if not on else "info")
+	)
+	sk_row.add_child(p_cb)
+
+	var raid_b := Button.new()
+	raid_b.text = "Spawn Raider Wave"
+	raid_b.pressed.connect(func() -> void:
+		_sim.peaceful_mode = false
+		_sim.spawn_raider_skirmish()
+		close_modal()
+	)
+	_modal_body.add_child(raid_b)
+
+	_modal_body.add_child(HSeparator.new())
+
+	# 2. Graphics Quality & UI Scale
+	var gh := Label.new()
+	gh.text = "Display, Graphics & UI Scale (Ctrl +/-/0)"
+	gh.add_theme_font_override("font", _font_sans_bold)
+	gh.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+	_modal_body.add_child(gh)
+
+	var grow := HBoxContainer.new()
+	_modal_body.add_child(grow)
+	var glbl := Label.new()
+	glbl.text = "Graphics:"
+	grow.add_child(glbl)
+	for gp in ["low", "medium", "high"]:
+		var gb := Button.new()
+		gb.text = gp.capitalize()
+		if _settings.graphics_preset == gp:
+			gb.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		var g_key: String = gp
+		gb.pressed.connect(func() -> void:
+			_sound.play_click()
+			graphics_preset_changed.emit(g_key)
+			_refresh_active_modal()
+		)
+		grow.add_child(gb)
+
+	var urow := HBoxContainer.new()
+	_modal_body.add_child(urow)
+	var ulbl := Label.new()
+	ulbl.text = "UI Scale:"
+	urow.add_child(ulbl)
+	for sc_cfg in [["Auto", 0.0], ["100%", 1.0], ["125%", 1.25], ["150%", 1.5], ["175%", 1.75], ["200%", 2.0]]:
+		var ub := Button.new()
+		ub.text = sc_cfg[0]
+		var sv: float = sc_cfg[1]
+		if absf(_settings.ui_scale - sv) < 0.02:
+			ub.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		ub.pressed.connect(func() -> void:
+			_sound.play_click()
+			ui_scale_changed.emit(sv)
+			_refresh_active_modal()
+		)
+		urow.add_child(ub)
+
 	var fov_cb := CheckButton.new()
 	fov_cb.text = "28° Model-Village Camera (Design Bible D3)"
-	fov_cb.button_pressed = true
+	fov_cb.button_pressed = _settings.fov_model_village
 	fov_cb.toggled.connect(func(on: bool) -> void: camera_option_changed.emit("fov", on))
 	_modal_body.add_child(fov_cb)
 
 	var dof_cb := CheckButton.new()
 	dof_cb.text = "Close-Zoom Depth of Field"
-	dof_cb.button_pressed = false
+	dof_cb.button_pressed = _settings.dof_enabled
 	dof_cb.toggled.connect(func(on: bool) -> void: camera_option_changed.emit("dof", on))
 	_modal_body.add_child(dof_cb)
 
-	var sep := HSeparator.new()
-	_modal_body.add_child(sep)
+	_modal_body.add_child(HSeparator.new())
 
+	# 3. New Archipelago across all 5 map sizes
 	var nh := Label.new()
 	nh.text = "Start a New Archipelago"
 	nh.add_theme_font_override("font", _font_sans_bold)
@@ -1075,8 +2017,12 @@ func _populate_menu_modal() -> void:
 	_modal_body.add_child(seed_inp)
 
 	var preset_opt := OptionButton.new()
-	for p in [WorldMap.MapPreset.STANDARD, WorldMap.MapPreset.LARGE, WorldMap.MapPreset.HUGE]:
+	for p in [
+		WorldMap.MapPreset.STANDARD, WorldMap.MapPreset.LARGE, WorldMap.MapPreset.HUGE,
+		WorldMap.MapPreset.GRAND, WorldMap.MapPreset.CONTINENTAL,
+	]:
 		preset_opt.add_item(WorldMap.PRESET_LABELS[p], p)
+	preset_opt.select(preset_opt.get_item_index(_sim.map.preset))
 	_modal_body.add_child(preset_opt)
 
 	var demo_b := Button.new()
@@ -1123,6 +2069,33 @@ func refresh_top_bar() -> void:
 			tl.text = "•"
 			tl.add_theme_color_override("font_color", Palette.UI_PARCHMENT_DIM)
 
+	if _diplo_btn != null:
+		var disc := 0
+		var surr := false
+		for c in _sim.cultures:
+			if bool(c["discovered"]) and not bool(c["defeated"]):
+				disc += 1
+			if bool(c["capitulated"]):
+				surr = true
+		if surr:
+			_diplo_btn.text = "Diplomacy [!]"
+			_diplo_btn.add_theme_color_override("font_color", Palette.UI_GOOD)
+		elif disc > 0:
+			_diplo_btn.text = "Diplomacy (%d)" % disc
+			_diplo_btn.add_theme_color_override("font_color", Palette.UI_BRASS_BRIGHT)
+		else:
+			_diplo_btn.text = "Diplomacy"
+			_diplo_btn.add_theme_color_override("font_color", Palette.UI_PARCHMENT)
+
+	if _tech_btn != null:
+		if not _sim.active_research.is_empty():
+			var pct := int((float(_sim.active_research["progress"]) / maxf(0.1, float(_sim.active_research["total"]))) * 100.0)
+			_tech_btn.text = "Techs (%d%%)" % pct
+			_tech_btn.add_theme_color_override("font_color", Palette.UI_INFO)
+		else:
+			_tech_btn.text = "Techs"
+			_tech_btn.add_theme_color_override("font_color", Palette.UI_PARCHMENT)
+
 
 func tick(dt: float, cam_world: Vector2) -> void:
 	if _toast_timer > 0.0:
@@ -1140,7 +2113,7 @@ func tick(dt: float, cam_world: Vector2) -> void:
 
 
 func is_pointer_over_ui(mouse_pos: Vector2) -> bool:
-	for panel in [_top_bar, _minimap_panel, _palette_panel, _inspector_panel, _modal_panel]:
+	for panel in [_top_bar, _minimap_panel, _palette_panel, _formation_panel, _inspector_panel, _modal_panel]:
 		if panel != null and panel.visible and panel.get_global_rect().has_point(mouse_pos):
 			return true
 	return false

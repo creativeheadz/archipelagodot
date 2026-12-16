@@ -14,6 +14,47 @@ var _mat_lib: MaterialLibrary
 
 var _cur_key: int = -1
 var _lantern_strength: float = 0.0
+var graphics_preset: String = "high"
+
+
+func set_graphics_preset(preset: String) -> void:
+	graphics_preset = preset.to_lower()
+	if env == null or sun_light == null:
+		return
+	match graphics_preset:
+		"low":
+			env.ssao_enabled = false
+			env.ssil_enabled = false
+			env.glow_enabled = false
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun_light.directional_shadow_max_distance = 90.0
+			sun_light.shadow_blur = 1.0
+			RenderingServer.directional_shadow_atlas_set_size(1024, true)
+		"medium":
+			env.ssao_enabled = true
+			env.ssao_radius = 1.1
+			env.ssao_detail = 0.25
+			env.ssil_enabled = false
+			env.glow_enabled = true
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun_light.directional_shadow_max_distance = 115.0
+			sun_light.shadow_blur = 1.35
+			RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		_:
+			graphics_preset = "high"
+			env.ssao_enabled = true
+			env.ssao_radius = 1.35
+			env.ssao_detail = 0.45
+			env.ssil_enabled = true
+			env.glow_enabled = true
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun_light.directional_shadow_max_distance = 135.0
+			sun_light.shadow_blur = 1.65
+			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+
+
+func set_quality(high: bool) -> void:
+	set_graphics_preset("high" if high else "low")
 
 
 func setup(mat_lib: MaterialLibrary) -> void:
@@ -93,14 +134,6 @@ func register_lantern(light: OmniLight3D) -> void:
 
 func clear_lanterns() -> void:
 	_lantern_lights.clear()
-
-
-func set_quality(high: bool) -> void:
-	if env == null:
-		return
-	env.ssao_enabled = true
-	env.ssil_enabled = high
-	env.glow_enabled = high
 
 
 func apply_day_key(day_key: int) -> void:

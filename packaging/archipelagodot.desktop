@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Archipelago
+GenericName=Island City-Builder & Strategy
+Comment=Lantern Diorama island city-builder and real-time strategy game built in Godot 4
+Exec=archipelagodot %F
+Icon=archipelagodot
+Terminal=false
+Categories=Game;StrategyGame;Simulation;
+Keywords=citybuilder;strategy;islands;trading;godot;
+StartupWMClass=Archipelago

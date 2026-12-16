@@ -10,6 +10,7 @@ const RIG_SCALE := 0.275 # 1.72m glTF rig * 0.275 = 0.473 tiles tall (exact Desi
 
 var _mat_lib: MaterialLibrary
 var _scene_cache: Dictionary = {} # key -> PackedScene
+var _mixamo_override_info: Dictionary = {} # key -> String path if overridden
 var _cloth_cache: Dictionary = {}
 var _skin_mats: Array[StandardMaterial3D] = []
 var _boot_mat: StandardMaterial3D
@@ -37,26 +38,72 @@ func setup(mat_lib: MaterialLibrary) -> void:
 
 func _preload_rigs() -> void:
 	_scene_cache.clear()
-	# Built-in sculpted 20-bone Mixamo-compatible rigs
+	_mixamo_override_info.clear()
 	var builtin := {
 		"tunic": "res://assets/characters/humanoid_tunic.glb",
 		"gown": "res://assets/characters/humanoid_gown.glb",
 		"guard": "res://assets/characters/humanoid_guard.glb",
 	}
-	# Optional user Mixamo drop-ins override built-ins automatically!
-	var mixamo_overrides := {
-		"tunic": ["res://assets/characters/mixamo/worker.glb", "res://assets/characters/mixamo/townsfolk.glb", "res://assets/characters/mixamo/default.glb"],
-		"gown": ["res://assets/characters/mixamo/gown.glb", "res://assets/characters/mixamo/townsfolk.glb", "res://assets/characters/mixamo/default.glb"],
-		"guard": ["res://assets/characters/mixamo/guard.glb", "res://assets/characters/mixamo/default.glb"],
+	var mixamo_names := {
+		"tunic": ["worker.glb", "townsfolk.glb", "default.glb"],
+		"gown": ["gown.glb", "townsfolk.glb", "default.glb"],
+		"guard": ["guard.glb", "default.glb"],
 	}
+	var external_dirs: Array[String] = [
+		ProjectSettings.globalize_path("res://assets/characters/mixamo"),
+		ProjectSettings.globalize_path("user://mixamo"),
+	]
 	for k in builtin.keys():
-		var chosen_path: String = builtin[k]
-		for cand in mixamo_overrides[k]:
-			if ResourceLoader.exists(cand):
-				chosen_path = cand
+		var chosen_ps: PackedScene = null
+		# 1. Check imported res://assets/characters/mixamo/ overrides first
+		for fname in mixamo_names[k]:
+			var res_p: String = "res://assets/characters/mixamo/" + str(fname)
+			if ResourceLoader.exists(res_p):
+				chosen_ps = load(res_p)
+				_mixamo_override_info[k] = res_p
 				break
-		if ResourceLoader.exists(chosen_path):
-			_scene_cache[k] = load(chosen_path)
+		# 2. Check raw external .glb drop-ins via GLTFDocument (works even in AppImage!)
+		if chosen_ps == null:
+			for ext_dir in external_dirs:
+				if not DirAccess.dir_exists_absolute(ext_dir):
+					continue
+				for fname in mixamo_names[k]:
+					var fp: String = ext_dir.path_join(str(fname))
+					if FileAccess.file_exists(fp):
+						chosen_ps = _load_external_glb(fp)
+						if chosen_ps != null:
+							_mixamo_override_info[k] = fp
+							break
+				if chosen_ps != null:
+					break
+		# 3. Built-in 20-bone Mixamo-compatible sculpted rig
+		if chosen_ps == null and ResourceLoader.exists(builtin[k]):
+			chosen_ps = load(builtin[k])
+		if chosen_ps != null:
+			_scene_cache[k] = chosen_ps
+
+
+func _load_external_glb(abs_path: String) -> PackedScene:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(abs_path, state) != OK:
+		return null
+	var root_n := doc.generate_scene(state)
+	if root_n == null:
+		return null
+	var ps := PackedScene.new()
+	ps.pack(root_n)
+	root_n.free()
+	return ps
+
+
+func get_mixamo_override_summary() -> String:
+	if _mixamo_override_info.is_empty():
+		return "Built-in 20-bone Mixamo rigs (drop .glb into assets/characters/mixamo/ or user://mixamo/ to override)"
+	var parts: Array[String] = []
+	for k in _mixamo_override_info.keys():
+		parts.append("%s → %s" % [k, str(_mixamo_override_info[k]).get_file()])
+	return "Mixamo overrides active: " + ", ".join(parts)
 
 
 func _flat(col: Color, rough: float = 0.88) -> StandardMaterial3D:
@@ -77,35 +124,37 @@ func build_character_node(u: Dictionary) -> Node3D:
 	var prof := str(u.get("prof_id", "townsfolk"))
 	root.name = "Char_%d_%s" % [uid, prof]
 
-	# Pick sculpted silhouette archetype
 	var arch := "tunic"
-	if prof == "militiaman" or prof == "crossbowman":
+	if prof == "militiaman" or prof == "crossbowman" or prof == "raider":
 		arch = "guard"
 	elif (prof == "townsfolk" or prof == "weaver" or prof == "villager") and (uid % 2 == 1):
 		arch = "gown"
 
 	var rig_holder := Node3D.new()
 	rig_holder.name = "RigHolder"
-	# Slight natural human height variation (+/- 5%)
 	var h_var := 0.95 + float((uid * 17) % 11) * 0.01
 	rig_holder.scale = Vector3.ONE * (RIG_SCALE * h_var)
 	root.add_child(rig_holder)
 
+	var fac := str(u.get("faction", "player"))
 	var tunic_mat := _flat(_tunic_color_for(prof, uid), 0.90)
 	var trouser_mat := _flat(Color("#4C443B") if (uid % 2 == 0) else Color("#5A5042"), 0.92)
-	var accent_mat := _flat(_accent_color_for(prof, uid), 0.86)
+	var accent_col := _accent_color_for(prof, uid)
+	if fac != "player" and u.has("faction_color"):
+		accent_col = u["faction_color"]
+	var accent_mat := _flat(accent_col, 0.86)
 	var skin_mat: StandardMaterial3D = _skin_mats[uid % _skin_mats.size()]
 	var hair_mat: StandardMaterial3D = _hair_mats[(uid * 3) % _hair_mats.size()]
 
 	var anim_player: AnimationPlayer = null
 	var skeleton: Skeleton3D = null
 	var clip_map: Dictionary = {}
+	var carry_props: Dictionary = {}
 
 	if _scene_cache.has(arch) and _scene_cache[arch] != null:
 		var inst: Node3D = (_scene_cache[arch] as PackedScene).instantiate()
 		rig_holder.add_child(inst)
 
-		# Apply per-trade / per-villager Design Bible wool & linen materials to named GLB surfaces
 		for child in inst.find_children("*", "", true, false):
 			if child is MeshInstance3D:
 				var mi := child as MeshInstance3D
@@ -123,11 +172,9 @@ func build_character_node(u: Dictionary) -> Node3D:
 				anim_player.play(idle_clip)
 				anim_player.seek(fmod(float(uid) * 0.43, maxf(0.1, anim_player.current_animation_length)), true)
 
-		# Attach trade hats, helmets, weapons & tools directly to real Skeleton3D bones!
 		if skeleton != null:
-			_attach_bone_props(skeleton, prof, arch, accent_mat)
+			carry_props = _attach_bone_props(skeleton, prof, arch, accent_mat)
 
-	# Market Cart Driver pushes a spoked-wheel wooden handcart in front of their animated Carry hands!
 	var cart_wheels: Array[Node3D] = []
 	if prof == "market_carrier":
 		cart_wheels = _attach_market_handcart(root)
@@ -136,10 +183,7 @@ func build_character_node(u: Dictionary) -> Node3D:
 	var ring := MeshInstance3D.new()
 	ring.name = "SelectRing"
 	var rm := TorusMesh.new()
-	rm.inner_radius = 0.20
-	rm.outer_radius = 0.25
-	rm.rings = 16
-	rm.ring_segments = 6
+	rm.inner_radius = 0.20; rm.outer_radius = 0.25; rm.rings = 16; rm.ring_segments = 6
 	ring.mesh = rm
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.albedo_color = Palette.UI_BRASS_BRIGHT
@@ -151,11 +195,38 @@ func build_character_node(u: Dictionary) -> Node3D:
 	ring.visible = false
 	root.add_child(ring)
 
+	# Sleek floating HP bar (shown only when damaged)
+	var hp_root := Node3D.new()
+	hp_root.position = Vector3(0, 0.62, 0)
+	hp_root.visible = false
+	var hp_bg := MeshInstance3D.new()
+	var hbm := QuadMesh.new(); hbm.size = Vector2(0.42, 0.065)
+	hp_bg.mesh = hbm
+	var hbmat := StandardMaterial3D.new()
+	hbmat.albedo_color = Palette.UI_OAK_DARK; hbmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hbmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; hbmat.no_depth_test = true
+	hp_bg.material_override = hbmat
+	hp_root.add_child(hp_bg)
+	var hp_fill := MeshInstance3D.new()
+	var hfm := QuadMesh.new(); hfm.size = Vector2(0.38, 0.042)
+	hp_fill.mesh = hfm
+	var hfmat := StandardMaterial3D.new()
+	hfmat.albedo_color = Palette.UI_GOOD if fac == "player" else Palette.UI_BAD
+	hfmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hfmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; hfmat.no_depth_test = true
+	hp_fill.material_override = hfmat
+	hp_fill.position = Vector3(0, 0, 0.005)
+	hp_root.add_child(hp_fill)
+	root.add_child(hp_root)
+
 	root.set_meta("anim_player", anim_player)
 	root.set_meta("clip_map", clip_map)
 	root.set_meta("cur_clip", "")
 	root.set_meta("cart_wheels", cart_wheels)
+	root.set_meta("carry_props", carry_props)
 	root.set_meta("is_cart", prof == "market_carrier")
+	root.set_meta("hp_root", hp_root)
+	root.set_meta("hp_fill", hp_fill)
 	root.set_meta("uid", uid)
 	return root
 
@@ -241,8 +312,9 @@ func _make_bone_socket(skel: Skeleton3D, keywords: Array[String]) -> BoneAttachm
 	return ba
 
 
-func _attach_bone_props(skel: Skeleton3D, prof: String, arch: String, accent_mat: Material) -> void:
+func _attach_bone_props(skel: Skeleton3D, prof: String, arch: String, accent_mat: Material) -> Dictionary:
 	## All prop sizes are in 1.72m glTF rig space (scaled cleanly by RIG_SCALE!).
+	var carry_props: Dictionary = {}
 	var head_sock := _make_bone_socket(skel, ["head"])
 	var rhand_sock := _make_bone_socket(skel, ["right", "hand"])
 	var lhand_sock := _make_bone_socket(skel, ["left", "hand"])
@@ -279,7 +351,7 @@ func _attach_bone_props(skel: Skeleton3D, prof: String, arch: String, accent_mat
 				crown.mesh = cm; crown.material_override = _mat_lib.get_mat("straw")
 				crown.position = Vector3(0, 0.225, 0.0)
 				head_sock.add_child(crown)
-			"scout", "hunter", "woodcutter":
+			"scout", "hunter", "woodcutter", "raider":
 				# Draped medieval cloth hood
 				var hood := MeshInstance3D.new()
 				var hm := CylinderMesh.new()
@@ -359,6 +431,26 @@ func _attach_bone_props(skel: Skeleton3D, prof: String, arch: String, accent_mat
 				axe.mesh = am; axe.material_override = _mat_lib.get_mat("steel")
 				axe.position = Vector3(0, 0.92, 0.07)
 				pole.add_child(axe)
+			"crossbowman":
+				# Timber stock & steel-prodded crossbow
+				var stock := MeshInstance3D.new()
+				var stm := BoxMesh.new(); stm.size = Vector3(0.06, 0.07, 0.68)
+				stock.mesh = stm; stock.material_override = _mat_lib.get_mat("timber_oak")
+				stock.position = Vector3(0.0, 0.02, 0.28)
+				rhand_sock.add_child(stock)
+				var prod := MeshInstance3D.new()
+				var prm := BoxMesh.new(); prm.size = Vector3(0.58, 0.04, 0.05)
+				prod.mesh = prm; prod.material_override = _mat_lib.get_mat("steel")
+				prod.position = Vector3(0.0, 0.03, 0.24)
+				stock.add_child(prod)
+			"raider":
+				# Curved iron cutlass
+				var blade := MeshInstance3D.new()
+				var bm := BoxMesh.new(); bm.size = Vector3(0.035, 0.68, 0.09)
+				blade.mesh = bm; blade.material_override = _mat_lib.get_mat("iron")
+				blade.position = Vector3(0.0, 0.24, 0.14)
+				blade.rotation.x = 0.72
+				rhand_sock.add_child(blade)
 			"shepherd":
 				var staff := MeshInstance3D.new()
 				var sm := CylinderMesh.new()
@@ -401,6 +493,41 @@ func _attach_bone_props(skel: Skeleton3D, prof: String, arch: String, accent_mat
 		pack.mesh = pm; pack.material_override = _boot_mat
 		pack.position = Vector3(0, -0.02, -0.19)
 		chest_sock.add_child(pack)
+
+	# --- Carried Resource Loads (toggled dynamically when carrying wood/stone/ore/fish/crate!) ---
+	if chest_sock != null and prof != "market_carrier":
+		# Logs bundle
+		var logs := Node3D.new()
+		logs.position = Vector3(0.0, 0.06, 0.26)
+		for ly in [-0.07, 0.05]:
+			var lg := MeshInstance3D.new()
+			var lm := CylinderMesh.new(); lm.top_radius = 0.065; lm.bottom_radius = 0.07; lm.height = 0.68; lm.radial_segments = 7
+			lg.mesh = lm; lg.material_override = _mat_lib.get_mat("log_wall")
+			lg.rotation.z = PI * 0.5; lg.position = Vector3(0.0, ly, 0.0)
+			logs.add_child(lg)
+		logs.visible = false
+		chest_sock.add_child(logs)
+		carry_props["wood"] = logs
+
+		# Stone ashlar block
+		var stn := MeshInstance3D.new()
+		var sm := BoxMesh.new(); sm.size = Vector3(0.32, 0.24, 0.24)
+		stn.mesh = sm; stn.material_override = _mat_lib.get_mat("ashlar")
+		stn.position = Vector3(0.0, 0.02, 0.26)
+		stn.visible = false
+		chest_sock.add_child(stn)
+		carry_props["stone"] = stn
+
+		# Wooden provisions crate (default load for cloth/food/iron/goods)
+		var crt := MeshInstance3D.new()
+		var cm := BoxMesh.new(); cm.size = Vector3(0.34, 0.28, 0.28)
+		crt.mesh = cm; crt.material_override = _mat_lib.get_mat("timber_fresh")
+		crt.position = Vector3(0.0, 0.02, 0.27)
+		crt.visible = false
+		chest_sock.add_child(crt)
+		carry_props["crate"] = crt
+
+	return carry_props
 
 
 func _attach_market_handcart(root: Node3D) -> Array[Node3D]:
@@ -464,7 +591,7 @@ func _attach_market_handcart(root: Node3D) -> Array[Node3D]:
 	return wheels
 
 
-func animate_character(node: Node3D, walk_phase: float, speed_now: float, _sim_time: float, state: String = "idle", carrying: String = "") -> void:
+func animate_character(node: Node3D, walk_phase: float, speed_now: float, sim_time: float, state: String = "idle", carrying: String = "", hp_ratio: float = 1.0) -> void:
 	var ap: AnimationPlayer = node.get_meta("anim_player", null)
 	var clip_map: Dictionary = node.get_meta("clip_map", {})
 	var is_cart: bool = bool(node.get_meta("is_cart", false))
@@ -474,6 +601,8 @@ func animate_character(node: Node3D, walk_phase: float, speed_now: float, _sim_t
 		desired_key = "carry" if (is_cart or not carrying.is_empty()) else "walk"
 	elif state == "working":
 		desired_key = "work"
+	elif state == "conversing":
+		desired_key = "idle"
 	elif is_cart:
 		desired_key = "carry"
 
@@ -485,8 +614,46 @@ func animate_character(node: Node3D, walk_phase: float, speed_now: float, _sim_t
 			node.set_meta("cur_clip", clip_name)
 		if desired_key == "walk" or desired_key == "carry":
 			ap.speed_scale = clampf(speed_now / 1.45, 0.72, 1.85) if speed_now > 0.15 else 0.15
+		elif state == "conversing":
+			ap.speed_scale = 1.45
 		else:
 			ap.speed_scale = 1.0
+
+	# Gentle nodding/swaying gesture while conversing in pairs (Design Bible Section 13)
+	var rig_holder := node.get_node_or_null("RigHolder") as Node3D
+	if rig_holder != null:
+		if state == "conversing":
+			var uid: int = int(node.get_meta("uid", 1))
+			rig_holder.rotation.x = sin(sim_time * 3.2 + float(uid)) * 0.055
+			rig_holder.rotation.z = cos(sim_time * 2.1 + float(uid)) * 0.035
+		else:
+			rig_holder.rotation.x = 0.0
+			rig_holder.rotation.z = 0.0
+
+	# Show visible carried log/stone/crate prop when hauling
+	var carry_props: Dictionary = node.get_meta("carry_props", {})
+	if not carry_props.is_empty():
+		var show_key := ""
+		if not carrying.is_empty():
+			if carrying == "wood" or carrying == "woodcutter":
+				show_key = "wood"
+			elif carrying == "stone" or carrying == "stonecutter":
+				show_key = "stone"
+			else:
+				show_key = "crate"
+		for k in carry_props.keys():
+			var cp: Node3D = carry_props[k]
+			if is_instance_valid(cp):
+				cp.visible = (str(k) == show_key)
+
+	# Damage HP bar visibility
+	var hp_root: Node3D = node.get_meta("hp_root", null)
+	if hp_root != null:
+		hp_root.visible = hp_ratio < 0.995
+		if hp_root.visible:
+			var hp_fill: MeshInstance3D = node.get_meta("hp_fill", null)
+			if hp_fill != null:
+				hp_fill.scale.x = maxf(0.05, hp_ratio)
 
 	if is_cart and speed_now > 0.15:
 		var wheels: Array = node.get_meta("cart_wheels", [])
@@ -498,6 +665,7 @@ func _tunic_color_for(prof: String, uid: int) -> Color:
 	match prof:
 		"militiaman": return Color("#4A4745")
 		"crossbowman": return Color("#435264")
+		"raider": return Color("#312A2A")
 		"scout", "hunter": return Color("#515F42")
 		"woodcutter": return Color("#6B5946")
 		"fisher": return Color("#53636D")

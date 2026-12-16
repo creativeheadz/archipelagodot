@@ -279,6 +279,23 @@ func build_building_node(b: Dictionary, def: Dictionary, register_lights: bool =
 			_:
 				_build_generic_workshop(batch, smokes, root)
 
+	# Rival Culture Pennant (Design Bible Section 5.3: faction colour appears on flags only!)
+	var owner_cid: int = int(b.get("owner_culture_id", 0))
+	if owner_cid > 0:
+		var fcol: Color = b.get("faction_color", Palette.ACCENT_HARBOR)
+		var fhex := "col:" + fcol.to_html(false)
+		var pole_x := float(def.get("fp_w", 2)) * 0.34
+		var pole_z := float(def.get("fp_h", 2)) * 0.34
+		batch.add_cylinder("timber_oak", Vector3(pole_x, 1.35, pole_z), 0.025, 0.020, 2.70, 6)
+		batch.add_box("brass", Vector3(pole_x, 2.74, pole_z), Vector3(0.08, 0.08, 0.08))
+		var flag_n := Node3D.new()
+		flag_n.position = Vector3(pole_x, 2.52, pole_z)
+		var fb := MeshBatch.new()
+		fb.add_box(fhex, Vector3(0.28, 0.0, 0.0), Vector3(0.56, 0.28, 0.03))
+		fb.commit_to(flag_n, _mat_lib, fcol)
+		root.add_child(flag_n)
+		animators.append({ "node": flag_n, "type": "sway_y", "speed": 3.4, "amp": 0.24 })
+
 	# Subtle underground fieldstone footing under land structures so downhill corners never float on slopes
 	if str(def.get("placement", "land")) != "coast" and str(def.get("archetype", "")) != "stall":
 		var fw := float(def.get("fp_w", 2)) * 0.62
@@ -289,7 +306,6 @@ func build_building_node(b: Dictionary, def: Dictionary, register_lights: bool =
 
 	# Attach warm glowing OmniLight3D pools for brass lanterns (subtle in afternoon, magical at dusk!)
 	if register_lights and _atmosphere != null and lantern_points.size() > 0:
-		# One soft warm lantern light per building keeps performance smooth while bathing every street in lantern pools!
 		var lp: Vector3 = lantern_points[0]
 		var omni := OmniLight3D.new()
 		omni.position = lp
@@ -300,8 +316,161 @@ func build_building_node(b: Dictionary, def: Dictionary, register_lights: bool =
 		root.add_child(omni)
 		_atmosphere.register_lantern(omni)
 
+	# Attach live status overlays (HP bar, siege fire/smoke, pause badge) only on world buildings
+	if register_lights:
+		_attach_status_overlays(root, def)
+
 	root.set_meta("smokes", smokes)
 	root.set_meta("animators", animators)
+	return root
+
+
+func _attach_status_overlays(root: Node3D, def: Dictionary) -> void:
+	var roof_y := 2.35
+	if str(def.get("id", "")) == "chapel":
+		roof_y = 3.35
+	elif str(def.get("id", "")) == "watchtower" or str(def.get("id", "")) == "data_tower":
+		roof_y = 2.95
+
+	# 1. Floating 3D HP Bar (hidden while at full HP)
+	var hp_root := Node3D.new()
+	hp_root.name = "HpBar"
+	hp_root.position = Vector3(0.0, roof_y, 0.0)
+	hp_root.visible = false
+	var bg := MeshInstance3D.new()
+	var bgm := QuadMesh.new()
+	bgm.size = Vector2(1.24, 0.16)
+	bg.mesh = bgm
+	var bg_mat := StandardMaterial3D.new()
+	bg_mat.albedo_color = Palette.UI_OAK_DARK
+	bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	bg_mat.no_depth_test = true
+	bg.material_override = bg_mat
+	hp_root.add_child(bg)
+
+	var fill := MeshInstance3D.new()
+	fill.name = "Fill"
+	var fm := QuadMesh.new()
+	fm.size = Vector2(1.16, 0.10)
+	fill.mesh = fm
+	var f_mat := StandardMaterial3D.new()
+	f_mat.albedo_color = Palette.UI_GOOD
+	f_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	f_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	f_mat.no_depth_test = true
+	fill.material_override = f_mat
+	fill.position = Vector3(0.0, 0.0, 0.01)
+	hp_root.add_child(fill)
+	root.add_child(hp_root)
+
+	# 2. Siege Fire Flames & Heavy Damage Smoke (Design Bible Section 14)
+	var fire_root := Node3D.new()
+	fire_root.name = "FireFX"
+	fire_root.visible = false
+	var flames: Array[MeshInstance3D] = []
+	for k in range(3):
+		var fl := MeshInstance3D.new()
+		var flm := CylinderMesh.new()
+		flm.top_radius = 0.02; flm.bottom_radius = 0.20; flm.height = 0.68; flm.radial_segments = 6
+		fl.mesh = flm
+		var fl_mat := StandardMaterial3D.new()
+		fl_mat.albedo_color = Color("#E8742C") if k % 2 == 0 else Palette.WINDOW_GLOW
+		fl_mat.emission_enabled = true
+		fl_mat.emission = Color("#FF9838")
+		fl_mat.emission_energy_multiplier = 2.8
+		fl_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fl.material_override = fl_mat
+		fl.position = Vector3((float(k) - 1.0) * 0.42, 1.38 + float(k % 2) * 0.28, 0.34 - float(k) * 0.20)
+		fire_root.add_child(fl)
+		flames.append(fl)
+	var dmg_smoke := SmokePlume.new()
+	dmg_smoke.setup(true)
+	dmg_smoke.position = Vector3(0.0, 1.75, 0.0)
+	fire_root.add_child(dmg_smoke)
+	root.add_child(fire_root)
+
+	# 3. Slate-Blue Pause Badge
+	var pause_badge := MeshInstance3D.new()
+	pause_badge.name = "PauseBadge"
+	var pbm := QuadMesh.new()
+	pbm.size = Vector2(0.42, 0.42)
+	pause_badge.mesh = pbm
+	var pb_mat := StandardMaterial3D.new()
+	pb_mat.albedo_color = Color("#4E6F8E")
+	pb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pb_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	pb_mat.no_depth_test = true
+	pause_badge.material_override = pb_mat
+	pause_badge.position = Vector3(0.0, roof_y + 0.18, 0.0)
+	pause_badge.visible = false
+	root.add_child(pause_badge)
+
+	root.set_meta("hp_root", hp_root)
+	root.set_meta("hp_fill", fill)
+	root.set_meta("hp_mat", f_mat)
+	root.set_meta("fire_root", fire_root)
+	root.set_meta("flames", flames)
+	root.set_meta("dmg_smoke", dmg_smoke)
+	root.set_meta("pause_badge", pause_badge)
+
+
+func update_building_status_fx(node: Node3D, b: Dictionary, dt: float, wind_dir: Vector2, sim_time: float) -> void:
+	var hp := int(b.get("hp", 500))
+	var mhp := maxi(1, int(b.get("max_hp", 500)))
+	var ratio := clampf(float(hp) / float(mhp), 0.0, 1.0)
+
+	var hp_root: Node3D = node.get_meta("hp_root", null)
+	if hp_root != null:
+		hp_root.visible = ratio < 0.995
+		if hp_root.visible:
+			var fill: MeshInstance3D = node.get_meta("hp_fill", null)
+			var fmat: StandardMaterial3D = node.get_meta("hp_mat", null)
+			if fill != null:
+				fill.scale.x = maxf(0.04, ratio)
+			if fmat != null:
+				fmat.albedo_color = Palette.UI_GOOD if ratio > 0.6 else (Palette.UI_WARN if ratio > 0.3 else Palette.UI_BAD)
+
+	var fire_root: Node3D = node.get_meta("fire_root", null)
+	if fire_root != null:
+		fire_root.visible = ratio < 0.72
+		if fire_root.visible:
+			var flames: Array = node.get_meta("flames", [])
+			for k in range(flames.size()):
+				var fl: MeshInstance3D = flames[k]
+				if is_instance_valid(fl):
+					var flick := 0.75 + 0.45 * sin(sim_time * 11.0 + float(k) * 2.1 + float(b["id"]))
+					fl.scale = Vector3(1.0, flick * (1.25 - ratio * 0.6), 1.0)
+			var ds: SmokePlume = node.get_meta("dmg_smoke", null)
+			if ds != null and is_instance_valid(ds):
+				ds.tick(dt, wind_dir)
+
+	var pause_badge: Node3D = node.get_meta("pause_badge", null)
+	if pause_badge != null:
+		pause_badge.visible = bool(b.get("paused", false)) and int(b.get("owner_culture_id", 0)) == 0
+
+
+func build_rubble_pile(fp_w: int, fp_h: int) -> Node3D:
+	## Scorched stone, brick & charred beam rubble left behind when a building collapses under siege.
+	var root := Node3D.new()
+	var batch := MeshBatch.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = fp_w * 911 + fp_h * 317 + int(Time.get_ticks_msec() % 10000)
+	var span_x := float(fp_w) * 0.42
+	var span_z := float(fp_h) * 0.42
+	var keys: Array[String] = ["fieldstone", "brick_dark", "timber_tarred"]
+	for _k in range(10):
+		var key: String = keys[rng.randi() % keys.size()]
+		var sz := Vector3(rng.randf_range(0.22, 0.56), rng.randf_range(0.14, 0.34), rng.randf_range(0.20, 0.48))
+		var p := Vector3(rng.randf_range(-span_x, span_x), sz.y * 0.42, rng.randf_range(-span_z, span_z))
+		batch.add_box(key, p, sz, rng.randf_range(0.0, TAU), rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3), Color(0.55, 0.52, 0.50), Color(0.72, 0.68, 0.65))
+	batch.commit_to(root, _mat_lib, Palette.ACCENT_MILITARY)
+	var sp := SmokePlume.new()
+	sp.setup(true)
+	sp.position = Vector3(0.0, 0.45, 0.0)
+	root.add_child(sp)
+	root.set_meta("rubble_smoke", sp)
+	root.set_meta("age", 0.0)
 	return root
 
 
@@ -1121,7 +1290,25 @@ func _build_retrofitted_modern(batch: MeshBatch, def_id: String, smokes: Array[S
 		batch.add_box("lantern_glass", Vector3(0, 2.86, 0), Vector3(0.24, 0.14, 0.24))
 		lantern_pts.append(Vector3(0, 2.90, 0))
 		return
-	var w := 1.72 if (def_id == "solar_plant" or def_id == "chip_fab" or def_id == "aerodrome") else 1.28
+	if def_id == "aerodrome":
+		# Skyport Aerodrome (3x3): Warm brick & steel-rafter airship hangar, timber apron & brass beacon tower!
+		batch.add_box("brick", Vector3(-0.32, 0.56, -0.42), Vector3(1.86, 1.12, 1.48))
+		batch.add_prism_roof("solar_slate", "brick", "steel", Vector3(-0.32, 1.12, -0.42), 1.86, 1.48, 0.74, 0.14, 0.0)
+		batch.add_box("timber_tarred", Vector3(-0.32, 0.46, 0.34), Vector3(1.12, 0.88, 0.08))
+		# Brass & timber control watch-tower with glowing harbor beacon
+		batch.add_box("fieldstone", Vector3(0.92, 0.65, -0.42), Vector3(0.68, 1.30, 0.68))
+		batch.add_box("window", Vector3(0.92, 1.48, -0.42), Vector3(0.58, 0.34, 0.58))
+		batch.add_prism_roof("verdigris", "steel", "brass", Vector3(0.92, 1.66, -0.42), 0.74, 0.74, 0.38, 0.08, 0.0)
+		batch.add_cylinder("brass", Vector3(0.92, 2.26, -0.42), 0.03, 0.02, 0.48, 6)
+		batch.add_box("lantern_glass", Vector3(0.92, 2.48, -0.42), Vector3(0.16, 0.16, 0.16))
+		lantern_pts.append(Vector3(0.92, 2.52, -0.42))
+		# Timber & cobble landing deck apron with brass corner beacons
+		batch.add_box("cobble", Vector3(0.12, 0.04, 0.84), Vector3(2.15, 0.08, 0.96))
+		for lx in [-0.82, 1.06]:
+			batch.add_cylinder("brass", Vector3(lx, 0.16, 1.18), 0.05, 0.04, 0.24, 6)
+			batch.add_box("lantern_glass", Vector3(lx, 0.30, 1.18), Vector3(0.10, 0.10, 0.10))
+		return
+	var w := 1.72 if (def_id == "solar_plant" or def_id == "chip_fab") else 1.28
 	batch.add_box("brick", Vector3(0, 0.44, -0.10), Vector3(w, 0.88, 1.22))
 	_add_framed_storey(batch, "plaster_lime", "steel", Vector3(0, 1.16, -0.10), w + 0.06, 0.56, 1.24, false)
 	batch.add_prism_roof("solar_slate", "brick", "steel", Vector3(0, 1.44, -0.10), w + 0.06, 1.24, 0.72, 0.12, 0.0)

@@ -1,0 +1,92 @@
+name: Release Builds
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-packages:
+    name: Linux AppImage, Linux Tarball & Windows Zip (Godot 4.4.1)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl unzip zip squashfs-tools python3
+
+      - name: Install Godot 4.4.1
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv /tmp/godot/Godot_v4.4.1-stable_linux.x86_64 "$HOME/.local/bin/godot4"
+          chmod +x "$HOME/.local/bin/godot4"
+
+      - name: Run headless verification tests
+        run: |
+          "$HOME/.local/bin/godot4" --headless --path . --import || true
+          "$HOME/.local/bin/godot4" --headless --path . --script res://scripts/run_tests.gd
+
+      - name: Build Linux x86_64 AppImage
+        run: |
+          chmod +x scripts/build-appimage.sh
+          ./scripts/build-appimage.sh
+
+      - name: Build portable Linux x86_64 tarball
+        run: |
+          mkdir -p dist/archipelagodot-linux-x86_64
+          cp dist/linux/archipelagodot.x86_64 dist/archipelagodot-linux-x86_64/archipelagodot
+          cp -r data dist/archipelagodot-linux-x86_64/data
+          cp LICENSE README.md dist/archipelagodot-linux-x86_64/
+          tar -C dist -czf dist/archipelagodot-linux-x86_64.tar.gz archipelagodot-linux-x86_64
+
+      - name: Export & package Windows x86_64 zip
+        run: |
+          mkdir -p dist/windows dist/archipelagodot-windows-x86_64
+          "$HOME/.local/bin/godot4" --headless --path . --export-release "Windows Desktop" dist/windows/archipelagodot.exe
+          cp dist/windows/archipelagodot.exe dist/archipelagodot-windows-x86_64/archipelagodot.exe
+          cp -r data dist/archipelagodot-windows-x86_64/data
+          cp LICENSE README.md dist/archipelagodot-windows-x86_64/
+          (cd dist/archipelagodot-windows-x86_64 && zip -qr ../archipelagodot-windows-x86_64.zip .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: |
+            dist/Archipelago-Godot-x86_64.AppImage
+            dist/archipelagodot-linux-x86_64.tar.gz
+            dist/archipelagodot-windows-x86_64.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-packages]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: artifacts
+
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" artifacts/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              artifacts/* \
+              --repo "${{ github.repository }}" \
+              --latest \
+              --title "Archipelago (Godot 4) ${GITHUB_REF_NAME}" \
+              --notes "Prebuilt Linux AppImage (no compilation or Godot install required), portable Linux tarball, and Windows x86_64 zip. Run \`chmod +x Archipelago-Godot-x86_64.AppImage && ./Archipelago-Godot-x86_64.AppImage\`."
+          fi
