@@ -4,7 +4,7 @@ extends RefCounted
 ## Stored at user://settings.json.
 
 const SETTINGS_PATH := "user://settings.json"
-const APP_VERSION := "v0.2.0"
+const APP_VERSION := "v0.2.1"
 const GITHUB_REPO := "creativeheadz/archipelagodot"
 
 var graphics_preset: String = "high"     # "low", "medium", "high"

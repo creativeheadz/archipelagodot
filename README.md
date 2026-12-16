@@ -1,4 +1,4 @@
-# Archipelagodot (`v0.2.0`) — Archipelago in Godot 4 (`Lantern Diorama`)
+# Archipelagodot (`v0.2.1`) — Archipelago in Godot 4 (`Lantern Diorama`)
 
 A standalone **Godot 4.4 (GDScript, Forward+ Vulkan)** edition of **Archipelago** — an island city-builder & real-time strategy game built around [`docs/DESIGN_BIBLE.md`](docs/DESIGN_BIBLE.md) ("Lantern Diorama").
 

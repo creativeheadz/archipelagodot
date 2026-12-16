@@ -993,7 +993,25 @@ func _on_hud_building_action(action: String, bid: int, extra: Variant) -> void:
 			sim.cancel_training_slot(bid, int(extra))
 
 
+func _reset_interaction_state() -> void:
+	_active_build_id = ""
+	_demolish_mode = false
+	_rally_pick_bid = -1
+	_selected_building_id = -1
+	_selected_unit_ids.clear()
+	_road_drag_start = Vector2i(-1, -1)
+	_road_drag_tiles.clear()
+	_clear_road_preview()
+	_box_dragging = false
+	if hud != null:
+		hud.set_selection_box(false)
+		hud.set_active_build("")
+		hud.set_demolish_mode(false)
+		hud.clear_inspector()
+
+
 func _on_new_world_requested(seed_val: int, preset: int, living_demo: bool) -> void:
+	_reset_interaction_state()
 	sim.registry.load_all_packs("", settings.disabled_packs)
 	sim.new_world(seed_val, preset, living_demo)
 	terrain_view.rebuild_all(sim.map)
@@ -1003,7 +1021,6 @@ func _on_new_world_requested(seed_val: int, preset: int, living_demo: bool) -> v
 	cam_rig.set_model_village_fov(settings.fov_model_village)
 	cam_rig.set_dof_enabled(settings.dof_enabled and settings.graphics_preset != "low")
 	_focus_on_town_hero()
-	hud.clear_inspector()
 	hud.rebuild_palette_tab("infra")
 	hud.rebuild_minimap()
 	hud.refresh_top_bar()
@@ -1017,12 +1034,13 @@ func _on_save_requested(slot_name: String) -> void:
 func _on_load_requested(slot_name: String) -> void:
 	var loaded := SaveManager.load_game(slot_name, sim)
 	if not loaded.is_empty():
+		_reset_interaction_state()
 		terrain_view.rebuild_all(sim.map)
 		nature_view.rebuild(sim.map)
 		_rebuild_all_entities()
+		cam_rig.setup(sim.map.width, sim.map.height)
 		if loaded.has("camera"):
 			cam_rig.load_pose(loaded["camera"])
-		hud.clear_inspector()
 		hud.rebuild_minimap()
 		hud.refresh_top_bar()
 		hud.show_toast("Loaded ledger '%s'." % str(loaded.get("save_name", slot_name)), "good")

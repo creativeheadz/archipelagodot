@@ -1325,6 +1325,11 @@ func _build_modal() -> void:
 func close_modal() -> void:
 	_active_modal = ""
 	_modal_panel.visible = false
+	var vp := _root.get_viewport()
+	if vp != null:
+		var f := vp.gui_get_focus_owner()
+		if f != null:
+			f.release_focus()
 
 
 func toggle_modal(which: String) -> void:
@@ -2120,5 +2125,8 @@ func is_pointer_over_ui(mouse_pos: Vector2) -> bool:
 
 
 func has_text_focus() -> bool:
-	var f := _root.get_viewport().gui_get_focus_owner()
-	return f is LineEdit or f is SpinBox
+	var vp := _root.get_viewport()
+	if vp == null:
+		return false
+	var f := vp.gui_get_focus_owner()
+	return f != null and f.is_visible_in_tree() and (f is LineEdit or f is SpinBox)

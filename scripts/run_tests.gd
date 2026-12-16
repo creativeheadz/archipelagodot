@@ -174,6 +174,15 @@ func _init() -> void:
 				failed += 1
 			inst.free()
 
+	# 10. Regression test: CameraRig.setup() called multiple times (New World / Load) keeps a single Camera3D
+	var cam_test := CameraRig.new()
+	cam_test.setup(72, 56)
+	cam_test.setup(320, 240)
+	if cam_test.get_child_count() != 1:
+		push_error("FAIL: CameraRig.setup() leaked duplicate Camera3D nodes (%d)" % cam_test.get_child_count())
+		failed += 1
+	cam_test.free()
+
 	if failed == 0:
 		print("[PASS] All Archipelago-Godot full-parity tests passed!")
 		quit(0)

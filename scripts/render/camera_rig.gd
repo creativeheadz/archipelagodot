@@ -29,21 +29,30 @@ var _map_bounds: Vector2 = Vector2(72.0, 56.0)
 
 
 func setup(map_w: int, map_h: int) -> void:
-	_map_bounds = Vector2(float(map_w), float(map_h))
-	camera = Camera3D.new()
-	camera.fov = 28.0
-	camera.near = 0.5
-	camera.far = 260.0
-
-	cam_attrs = CameraAttributesPractical.new()
-	cam_attrs.dof_blur_far_enabled = false
-	cam_attrs.dof_blur_far_distance = 36.0
-	cam_attrs.dof_blur_far_transition = 18.0
-	cam_attrs.dof_blur_amount = 0.06
-	camera.attributes = cam_attrs
-
-	add_child(camera)
+	set_bounds(map_w, map_h)
+	_dragging_pan = false
+	_dragging_orbit = false
+	if camera == null or not is_instance_valid(camera):
+		camera = Camera3D.new()
+		camera.fov = 28.0 if model_village_fov else 45.0
+		camera.near = 0.5
+		cam_attrs = CameraAttributesPractical.new()
+		cam_attrs.dof_blur_far_enabled = dof_enabled
+		cam_attrs.dof_blur_far_distance = 36.0
+		cam_attrs.dof_blur_far_transition = 18.0
+		cam_attrs.dof_blur_amount = 0.06
+		camera.attributes = cam_attrs
+		add_child(camera)
+	camera.far = maxf(280.0, float(maxi(map_w, map_h)) * 1.45)
+	if camera.is_inside_tree():
+		camera.make_current()
 	_apply_transform()
+
+
+func set_bounds(map_w: int, map_h: int) -> void:
+	_map_bounds = Vector2(float(map_w), float(map_h))
+	if camera != null and is_instance_valid(camera):
+		camera.far = maxf(280.0, float(maxi(map_w, map_h)) * 1.45)
 
 
 func focus_on(world_xz: Vector2, dist: float = 24.5, yaw: float = -0.58, pitch: float = 0.66, instant: bool = true) -> void:
